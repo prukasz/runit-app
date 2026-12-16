@@ -67,38 +67,41 @@ export interface BoardPower {
 /** Any board kind discovered from `common/board*.json` in the active descriptor bundle. */
 export type BoardKind = string
 
+const ROOT_BOARD_FILE = workspaceSpec.boards.rootFile
+const ROOT_BOARD_KIND = workspaceSpec.boards.rootKind
+
 const boardFileToKind = (file: string): string =>
-  file === 'board.json' ? 'pcb' : file.replace(/^board_/, '').replace(/\.json$/, '')
+  file === ROOT_BOARD_FILE ? ROOT_BOARD_KIND : file.replace(/^board_/, '').replace(/\.json$/, '')
 
 const boardKindToFile = (kind: string): string =>
-  kind === 'pcb' ? 'board.json' : `board_${kind}.json`
+  kind === ROOT_BOARD_KIND ? ROOT_BOARD_FILE : `board_${kind}.json`
 
-/** Every board in the active descriptor bundle (`board.json` first, then `board_*.json` sorted). */
+/** Every board in the active descriptor bundle (root board first, then `board_*.json` sorted). */
 export const boardKinds = (): readonly BoardKind[] => {
-  const files = Object.keys(getRuntimeBundle().boards).sort((a, b) => (a === 'board.json' ? -1 : b === 'board.json' ? 1 : a.localeCompare(b)))
+  const files = Object.keys(getRuntimeBundle().boards).sort((a, b) => (a === ROOT_BOARD_FILE ? -1 : b === ROOT_BOARD_FILE ? 1 : a.localeCompare(b)))
   return files.map(boardFileToKind)
 }
 
 /** Default board kind for the main board (from `ui-specs/workspace.json`, falling back to the first bundled board). */
 export const defaultMainBoardKind = (): BoardKind => {
   const kinds = boardKinds()
-  return kinds.includes(workspaceSpec.boards.defaultMain) ? workspaceSpec.boards.defaultMain : (kinds[0] ?? 'pcb')
+  return kinds.includes(workspaceSpec.boards.defaultMain) ? workspaceSpec.boards.defaultMain : (kinds[0] ?? ROOT_BOARD_KIND)
 }
 
 /** Default board kind for a remote/secondary board (from `ui-specs/workspace.json`, falling back to the first bundled board). */
 export const defaultRemoteBoardKind = (): BoardKind => {
   const kinds = boardKinds()
-  return kinds.includes(workspaceSpec.boards.defaultRemote) ? workspaceSpec.boards.defaultRemote : (kinds[0] ?? 'pcb')
+  return kinds.includes(workspaceSpec.boards.defaultRemote) ? workspaceSpec.boards.defaultRemote : (kinds[0] ?? ROOT_BOARD_KIND)
 }
 
 /** Every bundled board, in the order the app lists them (dynamically discovered from `common/board*.json`). */
 export const BOARD_KINDS: readonly BoardKind[] = boardKinds()
 
-/** A bundled board (`board.json`, `board_<kind>.json`); defaults to `defaultMainBoardKind()`. */
+/** A bundled board (`board*.json`); defaults to `defaultMainBoardKind()`. */
 export const bundledBoard = (kind: BoardKind = defaultMainBoardKind()): BoardDescriptor => {
   const boards = getRuntimeBundle().boards
   const fallback = Object.values(boards)[0]
-  const json = (boards[boardKindToFile(kind)] ?? boards['board.json'] ?? fallback) as {
+  const json = (boards[boardKindToFile(kind)] ?? boards[ROOT_BOARD_FILE] ?? fallback) as {
     name: string
     platform?: string
     revision: number
