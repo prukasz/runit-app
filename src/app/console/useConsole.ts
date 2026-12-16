@@ -119,9 +119,10 @@ export function useConsole(link: RunitLink, state: LinkState, interpreter: Error
       } catch { /* a firmware without the clock */ }
       try {
         for (let index = 0, total = 1; alive && index < Math.min(total, HISTORY_MAX); index++) {
-          const { data } = await services.call('LOG', 'ERRORS', { index }, { timeoutMs: 1500, label: 'LOG ERRORS' })
-          total = data[0] ?? 0
-          if (data.length > 1) log.addBytes(data.subarray(1))
+          const { value } = await services.call('LOG', 'ERRORS', { index }, { timeoutMs: 1500, label: 'LOG ERRORS' })
+          const rec = value as { readonly total?: number; readonly record?: Uint8Array } | undefined
+          total = Number(rec?.total ?? 0)
+          if (rec?.record && rec.record.length > 0) log.addBytes(rec.record)
         }
       } catch { /* a firmware without the history, or one that is gone */ }
     })()

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createEngine } from '@engine'
+import { createEngine, ID_NONE } from '@engine'
 import type { CompileResult, Diagnostic, ExecCommand, LoadFrame, Project, TelemetryReader, WatchPlan } from '@engine'
 import { Services, Watches, bundledEnums, bundledLimit, serviceCall } from '@backend'
 import type { LinkState, RunitLink } from '@backend'
@@ -131,7 +131,7 @@ export function useVm(link: RunitLink, linkState: LinkState, program: Project, h
       ...(status.fault_latched === true && status.fault_device !== undefined ? { faultDevice: Number(status.fault_device) } : {}),
       passes: Number(status.pass_count),
       slowdown: Number(status.slowdown ?? 1),
-      ...(status.next_block !== undefined && Number(status.next_block) !== 0xffff ? { nextBlock: Number(status.next_block) } : {}),
+      ...(status.next_block !== undefined && Number(status.next_block) !== ID_NONE ? { nextBlock: Number(status.next_block) } : {}),
     })
   }, [names])
 

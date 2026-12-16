@@ -16,6 +16,10 @@ import type { SettingGroup, SettingSection, SettingTable } from './settings'
 import type { ProviderRegistry } from '../routing/providerRegistry'
 import type { BoardSettingsState, SettingSource } from './useBoardSettings'
 import { hexNumber } from '@ui/hex'
+import workspaceSpec from '../ui-specs/workspace.json'
+
+const DEFAULT_GATT_SVC_UUID = parseInt(workspaceSpec.gatt.defaultServiceUuid, 16)
+const DEFAULT_GATT_CHR_UUID = parseInt(workspaceSpec.gatt.defaultCharUuid, 16)
 
 /*
  * A settings tab of the Project view: the settings of one service descriptor. Every label, unit, choice and help text is the
@@ -134,7 +138,7 @@ function GattEditor({ section, state, registry }: { section: SettingSection; sta
           onApply={() => state.applyGatt(section)} onDrop={() => state.dropGatt()} />}
       >
         <ActionRow inline>
-          <Button size="sm" onClick={() => set([...services, { uuid: free(0xee00), characteristics: [{ provider: freeProvider(), chr: free(0xee01), framed: false, name: '' }] }])}>
+          <Button size="sm" onClick={() => set([...services, { uuid: free(DEFAULT_GATT_SVC_UUID), characteristics: [{ provider: freeProvider(), chr: free(DEFAULT_GATT_CHR_UUID), framed: false, name: '' }] }])}>
             <Plus aria-hidden="true" />Add service
           </Button>
         </ActionRow>

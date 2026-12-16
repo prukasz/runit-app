@@ -11,6 +11,7 @@ import { serializeProject } from '../project/projectFile'
 import type { ProjectBoard } from '../project/projectFile'
 import type { RemoteBoard, RemotesState } from '../remote/useRemotes'
 import { linkName } from '../remote/remote'
+import { defaultRemoteBoardKind } from '../devices/boardDescriptor'
 import { bundledId, bundledProfiles, entryOf } from '../devices/profileLibrary'
 import { useProfileLibrary } from '../devices/profileStore'
 import { addBoard, BOARD_NAME_MAX, boardNameError, boardProblems, devicesOn, forgetBoard, withBoardLink } from './boards'
@@ -149,7 +150,7 @@ export function BoardsScreen({ project, link, services, connected, viewId, bleAd
 
   /** The profile that board holds beside the one its project runs. */
   const profileRow = (b: ProjectBoard, remote: RemoteBoard | undefined) => {
-    const runs = entryOf(library, bundled, b.project?.profile, bundledId('devkit')).project
+    const runs = entryOf(library, bundled, b.project?.profile, bundledId(defaultRemoteBoardKind())).project
     const read = remote ? linked?.get(remote.key) : undefined
     const holds = !read ? undefined : read.unread ? 'not read' : read.profile ? read.profile.name : 'none'
     const differs = !!read?.profile && serializeProject(read.profile) !== serializeProject(runs)

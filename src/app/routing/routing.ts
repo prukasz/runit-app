@@ -97,7 +97,7 @@ export const uartProviderNames = (devices: readonly DeviceInfo[]): Record<string
   const framed = bundledEnums().sys_uart_mode_e?.members.find((m) => m.name === 'SYS_UART_MODE_FRAMED')
   const isFramed = (mode: unknown): boolean => mode === undefined || mode === framed?.value || mode === framed?.name || mode === framed?.alias
   return Object.fromEntries(devices
-    .filter((d) => (d.type?.controller?.kind === 'uart' || d.type?.id === 'esp32s3_uart' || d.type?.id === 'esp32_uart') && d.id < UART_PROVIDER_MAX && isFramed(d.config.mode))
+    .filter((d) => d.type?.controller?.kind === 'uart' && d.id < UART_PROVIDER_MAX && isFramed(d.config.mode))
     .map((d) => [String(UART_PROVIDER_BASE + d.id), d.name]))
 }
 
@@ -110,17 +110,17 @@ export const providerTypeLabel = (type: number): string => {
   return m?.alias ?? m?.name ?? `Type ${type}`
 }
 
-/** Decodes PROVIDER LIST raw reply: `[count u8][provider u8, type u8, state u8] * count`. */
+/** Decodes PROVIDER LIST raw reply using the `PROVIDER.LIST` descriptor (`contract_provider.json`). */
 export const decodeProviderRows = (data: Uint8Array): LiveProvider[] => {
-  if (data.length < 1) return []
-  const count = data[0]!
-  const rows: LiveProvider[] = []
-  for (let i = 0; i < count && 1 + (i + 1) * 3 <= data.length; i++) {
-    const off = 1 + i * 3
-    const id = data[off]!
-    const type = data[off + 1]!
-    const state = data[off + 2]!
-    rows.push({
+  const command = bundledServiceCatalog().service('PROVIDER')?.commands.get('LIST')
+  if (!command || data.length < 1) return []
+  const decoded = decodeAnswer({ command, side: 'read', label: 'PROVIDER LIST' }, data) as LeadAnswer | undefined
+  if (!decoded || !Array.isArray(decoded.rows)) return []
+  const rows: LiveProvider[] = (decoded.rows as readonly FieldRecord[]).map((row) => {
+    const id = Number(row.provider)
+    const type = Number(row.type)
+    const state = Number(row.state)
+    return {
       id,
       type,
       typeLabel: providerTypeLabel(type),
@@ -129,8 +129,8 @@ export const decodeProviderRows = (data: Uint8Array): LiveProvider[] => {
       wired: (state & PROV_STATE.wired) !== 0,
       up: (state & PROV_STATE.up) !== 0,
       framed: (state & PROV_STATE.framed) !== 0,
-    })
-  }
+    }
+  })
   return rows.sort((a, b) => a.id - b.id)
 }
 

@@ -1,7 +1,7 @@
-import { bundledEnums, bundledEnumValue, createDeviceCall, crc32, deviceCall, frameImage, recordInfo, recordMaxBytes, removeRecord, requestFrame, serviceCall, storeRecord, CommandError } from '@backend'
+import { bundledEnums, bundledEnumValue, createDeviceCall, crc32, decodeAnswer, deviceCall, frameImage, recordInfo, recordMaxBytes, removeRecord, requestFrame, serviceCall, storeRecord, CommandError } from '@backend'
 import { withBoard } from './boardEditor'
 import { profileDiff } from './profileDiff'
-import type { LinkDefinitions, RunitLink, ServiceCall, ServiceCatalog } from '@backend'
+import type { FieldRecord, LinkDefinitions, RunitLink, ServiceCall, ServiceCatalog } from '@backend'
 import { asProfile, parseProject, serializeProject } from '../project/projectFile'
 import type { ProjectFile, ProjectSettings, Step } from '../project/projectFile'
 import { powerPdValues } from '../settings/settings'
@@ -115,9 +115,10 @@ const storedRecord = async (link: RunitLink, catalog: ServiceCatalog): Promise<{
 }
 
 const jsonInfo = async (link: RunitLink, catalog: ServiceCatalog): Promise<JsonInfo> => {
-  const answer = await link.request(serviceCall(catalog, BOARD_SERVICE, 'JSON_INFO').request, { label: 'BOARD JSON_INFO' })
-  const view = new DataView(answer.buffer, answer.byteOffset, answer.byteLength)
-  return { bytes: view.getUint32(0, true), crc32: view.getUint32(4, true) }
+  const call = serviceCall(catalog, BOARD_SERVICE, 'JSON_INFO')
+  const answer = await link.request(call.request, { label: 'BOARD JSON_INFO' })
+  const decoded = decodeAnswer(call, answer) as FieldRecord | undefined
+  return { bytes: Number(decoded?.bytes ?? 0), crc32: Number(decoded?.crc32 ?? 0) }
 }
 
 /** Whether the board's JSON is this profile's, by length and CRC: one request, the JSON itself is not read. */

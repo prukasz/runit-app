@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Cable, CircuitBoard, LifeBuoy, Plug, PlugZap, Radar, Unplug } from 'lucide-react'
-import { bundledEnums, DEFAULT_WIRE } from '@backend'
+import { bundledEnums } from '@backend'
 import type { BridgeWire, FieldValues, RunitLink } from '@backend'
 import { ActionRow, Badge, Button, Card, ChoiceField, DisclosureSection, EditableField, FormGrid, FormRow, NumberField, PageShell, SegmentedSwitch, Switch, errorText, useErrorToast } from '@ui/components'
 import { JsonLayoutRenderer } from '@ui/framework'
@@ -83,8 +83,9 @@ function DeviceName({ device, props, locked = false }: { device: DeviceInfo; pro
   )
 }
 
-/** Seldom-changed UART parameters folded under Advanced. */
-const ADVANCED: ReadonlySet<string> = new Set(['parity', 'stop_bits', 'rts_pin', 'cts_pin'])
+/** Seldom-changed UART parameters folded under Advanced (from `ui-specs/workspace.json`). */
+const ADVANCED: ReadonlySet<string> = new Set(workspaceSpec.interfaces.uart.advancedFields)
+const UART_BAUD_FIELD = workspaceSpec.interfaces.uart.baudField
 
 /** A controller's settings form. */
 function DeviceForm({ device, props, kind, locked = false }: { device: DeviceInfo; props: Props; kind: ControllerKind; locked?: boolean }) {
@@ -92,7 +93,7 @@ function DeviceForm({ device, props, kind, locked = false }: { device: DeviceInf
   const kept = keptOf(device, props)
   const chip = new Set(owner.devices.filter((d) => d.board === undefined && isBuiltinType(d.type)).map((d) => d.id))
   const context = { devices: owner.devices, board: owner.board, own: kept, pinSources: chip, ...(kind === 'uart' && FRAMED !== undefined ? { leftOut: { mode: [FRAMED] } } : {}) }
-  const baud = kind === 'uart' ? kept.type?.config?.fields.find((f) => f.id === 'baud') : undefined
+  const baud = kind === 'uart' ? kept.type?.config?.fields.find((f) => f.id === UART_BAUD_FIELD) : undefined
   const portField = kept.type?.controller?.portField
   const hide = (f: { id: string }) => f.id === portField || f.id === baud?.id || ADVANCED.has(f.id) || isBusField(f as never)
   const hasAdvanced = kind === 'uart' && (kept.type?.config?.fields.some((f) => ADVANCED.has(f.id)) ?? false)
@@ -209,7 +210,7 @@ const turnOn = (props: Props, controller: Controller, install: ReturnType<typeof
 
 function UartCard({ controller, props }: { controller: Controller; props: Props }) {
   const { project, devices, remotes } = props
-  const [wire, setWire] = useState<BridgeWire>({ ...DEFAULT_WIRE, uart: controller.port })
+  const [wire, setWire] = useState<BridgeWire>({ ...workspaceSpec.bridge.defaultWire, uart: controller.port })
   const [linking, setLinking] = useState(false)
   const install = useInstall(props)
   const held = holder(devices.devices, project.project, controller)

@@ -330,5 +330,22 @@
     "bus": "Buses",
     "virtual": "Virtual & Test"
   },
-  "baudPresets": [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1500000, 2000000, 3000000]
+  "baudPresets": [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1500000, 2000000, 3000000],
+  "boards": {
+    "defaultMain": "pcb",
+    "defaultRemote": "devkit"
+  },
+  "bridge": {
+    "defaultWire": { "uart": 1, "tx": 17, "rx": 18, "baud": 921600 }
+  },
+  "interfaces": {
+    "uart": {
+      "baudField": "baud",
+      "advancedFields": ["parity", "stop_bits", "rts_pin", "cts_pin"]
+    }
+  },
+  "gatt": {
+    "defaultServiceUuid": "0xEE00",
+    "defaultCharUuid": "0xEE01"
+  }
 }

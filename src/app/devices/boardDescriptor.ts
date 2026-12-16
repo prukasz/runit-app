@@ -1,5 +1,6 @@
 import { getRuntimeBundle, parseRanges } from '@backend'
 import type { FieldRanges } from '@backend'
+import workspaceSpec from '../ui-specs/workspace.json'
 
 /*
  * The board the app describes: what the app writes to the board's profile (sys_board.md: the record of frames the board runs at
@@ -63,10 +64,8 @@ export interface BoardPower {
   readonly rails: readonly { readonly id: string; readonly name: string; readonly regulator: number; readonly monitor?: PowerProbe; readonly min_mA: number; readonly description?: string }[]
 }
 
-/**
- * The built-in board kinds, plus any additional `board_<id>.json` present in the runtime descriptor bundle.
- */
-export type BoardKind = 'pcb' | 'devkit' | 'esp32_devkit' | 'wrover_kit' | (string & {})
+/** Any board kind discovered from `common/board*.json` in the active descriptor bundle. */
+export type BoardKind = string
 
 const boardFileToKind = (file: string): string =>
   file === 'board.json' ? 'pcb' : file.replace(/^board_/, '').replace(/\.json$/, '')
@@ -80,13 +79,26 @@ export const boardKinds = (): readonly BoardKind[] => {
   return files.map(boardFileToKind)
 }
 
+/** Default board kind for the main board (from `ui-specs/workspace.json`, falling back to the first bundled board). */
+export const defaultMainBoardKind = (): BoardKind => {
+  const kinds = boardKinds()
+  return kinds.includes(workspaceSpec.boards.defaultMain) ? workspaceSpec.boards.defaultMain : (kinds[0] ?? 'pcb')
+}
+
+/** Default board kind for a remote/secondary board (from `ui-specs/workspace.json`, falling back to the first bundled board). */
+export const defaultRemoteBoardKind = (): BoardKind => {
+  const kinds = boardKinds()
+  return kinds.includes(workspaceSpec.boards.defaultRemote) ? workspaceSpec.boards.defaultRemote : (kinds[0] ?? 'pcb')
+}
+
 /** Every bundled board, in the order the app lists them (dynamically discovered from `common/board*.json`). */
 export const BOARD_KINDS: readonly BoardKind[] = boardKinds()
 
-/** A bundled board (`board.json`, `board_<kind>.json`); by default the runIT PCB. */
-export const bundledBoard = (kind: BoardKind = 'pcb'): BoardDescriptor => {
+/** A bundled board (`board.json`, `board_<kind>.json`); defaults to `defaultMainBoardKind()`. */
+export const bundledBoard = (kind: BoardKind = defaultMainBoardKind()): BoardDescriptor => {
   const boards = getRuntimeBundle().boards
-  const json = (boards[boardKindToFile(kind)] ?? boards['board.json']) as {
+  const fallback = Object.values(boards)[0]
+  const json = (boards[boardKindToFile(kind)] ?? boards['board.json'] ?? fallback) as {
     name: string
     platform?: string
     revision: number

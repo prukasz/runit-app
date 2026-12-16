@@ -32,7 +32,7 @@ import type { DeviceSelection } from './devices/useDevices'
 import { deviceList, isBuiltinType, remoteDeviceOf } from './devices/devices'
 import { storedBoard, useBoardProfile } from './devices/useBoardProfile'
 import { useProfileLibrary } from './devices/profileStore'
-import { bundledBoard } from './devices/boardDescriptor'
+import { bundledBoard, defaultMainBoardKind, defaultRemoteBoardKind } from './devices/boardDescriptor'
 import { ProfileMismatch } from './devices/ProfileMismatch'
 import { BoardProfileScreen } from './devices/BoardProfileScreen'
 import { powerSettingsOf } from './settings/settings'
@@ -275,7 +275,7 @@ function AppContent() {
     const stored = await readBoardProfile(main.link, catalog).catch(() => undefined)
     let profile: string | undefined
     if (stored) {
-      const loaded = withLoaded(profileLibrary(), bundledProfiles(catalog), withBoard(stored, bundledBoard(tag.board === undefined ? 'pcb' : 'devkit')))
+      const loaded = withLoaded(profileLibrary(), bundledProfiles(catalog), withBoard(stored, bundledBoard(tag.board === undefined ? defaultMainBoardKind() : defaultRemoteBoardKind())))
       changeProfileLibrary(() => loaded.library)
       profile = loaded.id
     }
@@ -287,8 +287,8 @@ function AppContent() {
   }, [read?.tag, main.link, catalog])
   const masterState: LinkState = main.state !== 'connected' ? main.state : identified === 'main' ? 'connected' : 'connecting'
   const remotes = useRemotes(main.link, masterState, project.project.links, editLinks)
-  const devkit = useMemo(() => bundledBoard('devkit'), [])
-  const { read: linked, ask: idQuestion } = useBoards(project, main.link, masterState, remotes, catalog, devkit, boardsRefresh, main.board)
+  const remoteDefaultBoard = useMemo(() => bundledBoard(defaultRemoteBoardKind()), [])
+  const { read: linked, ask: idQuestion } = useBoards(project, main.link, masterState, remotes, catalog, remoteDefaultBoard, boardsRefresh, main.board)
   // Every board of the project has its view, found on a link or not yet (made with it away): one with no link is over `away`,
   // a link that never opens, so its part of the project is made and kept, and written when the board is linked.
   const away = useMemo(() => new RunitLink(AWAY_PLATFORM, { defs: main.link.defs }), [main.link])
@@ -398,7 +398,7 @@ function Workspace({ perspective, project, mainProgram, mainTwin, remotes, linke
   const covered = connectionOpen || debugOpen
   // Help mode for this session: numbered notes over the fields and buttons of the screen (HelpOverlay).
   const [help, setHelp] = useState(false)
-  const boardProfile = useBoardProfile(project, behind ? 'devkit' : 'pcb', showError)
+  const boardProfile = useBoardProfile(project, behind ? defaultRemoteBoardKind() : defaultMainBoardKind(), showError)
   // On the main board, the other boards' aliases get their board's profile and pin setup, so Code filters pins accurately.
   const library = useProfileLibrary()
   const boardsOf = project.project.boards
@@ -406,7 +406,7 @@ function Workspace({ perspective, project, mainProgram, mainTwin, remotes, linke
     if (behind) return undefined
     const catalog = bundledServiceCatalog()
     return (boardsOf ?? []).map((b) => {
-      const board = storedBoard(b.project?.profile, 'devkit', catalog)
+      const board = storedBoard(b.project?.profile, defaultRemoteBoardKind(), catalog)
       return { boardId: b.id, board, devices: deviceList(b.project ?? emptyProject(), catalog, board) }
     })
   }, [behind, boardsOf, library])

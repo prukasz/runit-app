@@ -56,9 +56,12 @@ export type RemoteTarget =
   | { readonly kind: 'uart'; readonly wire: BridgeWire }
   | { readonly kind: 'ble'; readonly link: BleBoardLink }
 
-/** Resolves the UART controller device entry in `catalog` (all ESP models share wire type_id 0x004D and 16 B config). */
-const uartDeviceType = (catalog: ServiceCatalog) =>
-  [...catalog.devices.values()].find((d) => d.controller?.kind === 'uart') ?? catalog.device('esp32s3_uart')
+/** Resolves the UART controller device entry in `catalog` (via `controller.kind === 'uart'`). */
+const uartDeviceType = (catalog: ServiceCatalog) => {
+  const found = [...catalog.devices.values()].find((d) => d.controller?.kind === 'uart')
+  if (!found) throw new Error('No UART controller device descriptor found in the catalog.')
+  return found
+}
 
 /** The master's UART to the other board: its controller, rate, and the master's own GPIO pins. */
 export interface BridgeWire {
