@@ -78,9 +78,6 @@ export interface BridgeWire {
   readonly safety?: boolean
 }
 
-/** The wire of the runIT PCB to a devkit's RX and TX pins: UART1, GPIO 17 and 18, the console's rate. */
-export const DEFAULT_WIRE: BridgeWire = { uart: 1, tx: 17, rx: 18, baud: 921600 }
-
 /** The one reference of the board behind the master: which board it is, its hello says. */
 export const REMOTE_BOARD: BleDeviceRef = { id: 'bridge', name: 'Remote board' }
 

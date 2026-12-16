@@ -1,3 +1,4 @@
+import { getEngineBundle } from '../../generated/bundle'
 import { firmwareStruct } from '../../generated/firmware'
 
 /**
@@ -39,8 +40,8 @@ export interface VmLimits {
   readonly dataChunk: number
 }
 
-/** Root key + direction byte + op byte placed after `cmd_hdr_t` in a VM request frame. */
-const VM_REQUEST_PREFIX_BYTES = 3
+/** Root key + direction byte + op byte placed after `cmd_hdr_t` in a VM request frame (`cmd_service_frame_hdr`). */
+const VM_REQUEST_PREFIX_BYTES = firmwareStruct('cmd_service_frame_hdr').size
 
 /**
  * What a frame puts in front of a VM frame's payload: the room for its header (`CMD_HEAD` from `firmware.json` / `enums.json`),
@@ -83,17 +84,31 @@ export const LIMIT_SYMBOLS = {
 export const FRAME_MAX_SYMBOL = { group: 'cmd_frame', name: 'CMD_FRAME_MAX' } as const
 export const FRAME_HEAD_SYMBOL = { group: 'cmd_frame', name: 'CMD_HEAD' } as const
 
+const readBundleLimit = (symbol: string): number => {
+  const entry = getEngineBundle().limits.limits[symbol]
+  if (!entry) throw new Error(`generated/common/limits.json has no limit '${symbol}'.`)
+  return entry.value
+}
+
+const readBundleFrameConst = (group: string, name: string): number => {
+  const member = getEngineBundle().enums[group]?.members.find((m) => m.name === name)
+  if (!member) throw new Error(`generated/common/enums.json has no '${name}' in group '${group}'.`)
+  return member.value
+}
+
+/** Board limits read from the active descriptor bundle (`limits.json` + `enums.json`), plus app packing policy. */
 export const DEFAULT_LIMITS: VmLimits = {
-  maxIn: 16,
-  maxOut: 16,
-  maxEn: 16,
-  storeMaxPool: 131072,
-  accessorMaxDepth: 8,
-  subscribeMax: 128,
-  subscribeTracked: 256,
-  spanDepthMax: 4,
-  retainMaxBytes: 1024,
-  frameMax: 512,
+  maxIn: readBundleLimit(LIMIT_SYMBOLS.maxIn),
+  maxOut: readBundleLimit(LIMIT_SYMBOLS.maxOut),
+  maxEn: readBundleLimit(LIMIT_SYMBOLS.maxEn),
+  storeMaxPool: readBundleLimit(LIMIT_SYMBOLS.storeMaxPool),
+  accessorMaxDepth: readBundleLimit(LIMIT_SYMBOLS.accessorMaxDepth),
+  subscribeMax: readBundleLimit(LIMIT_SYMBOLS.subscribeMax),
+  subscribeTracked: readBundleLimit(LIMIT_SYMBOLS.subscribeTracked),
+  spanDepthMax: readBundleLimit(LIMIT_SYMBOLS.spanDepthMax),
+  retainMaxBytes: readBundleLimit(LIMIT_SYMBOLS.retainMaxBytes),
+  frameMax: readBundleFrameConst(FRAME_MAX_SYMBOL.group, FRAME_MAX_SYMBOL.name),
+  frameHead: readBundleFrameConst(FRAME_HEAD_SYMBOL.group, FRAME_HEAD_SYMBOL.name),
   frameBudget: 400,
   dataChunk: 192,
 }
