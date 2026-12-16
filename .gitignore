@@ -1,0 +1,7 @@
+node_modules/
+# The descriptor bundle: npm run sync makes it from runit-esp (tools/sync.mjs).
+generated/
+# Vite's build and electron-builder's installers.
+dist/
+release/
+*.tsbuildinfo

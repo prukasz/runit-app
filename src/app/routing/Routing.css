@@ -1,0 +1,49 @@
+/* The Connections screen (ConnectionsScreen.tsx) */
+
+.connections .ui-chip,
+.connections .segmented-switch button {
+  min-height: 36px;
+}
+
+/* The card's title is the name field: with no name of its own the default one reads as a title, not as a hint. */
+.connections-name {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.connections-name .editable-field-input::placeholder {
+  color: var(--active);
+  opacity: 1;
+}
+
+.connections-label {
+  margin: 12px 0 6px;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.connections-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.connections-chips .ui-chip.is-partial {
+  border-style: dashed;
+}
+
+.connections-session {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--divider);
+}
+
+.connections-status {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.connections-deadman {
+  margin-top: 12px;
+}

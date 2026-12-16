@@ -1,0 +1,108 @@
+/* The Screens view: the screens and their widgets (left), the shown screen 1:1 at the display's size (centre), the selected object (right). */
+.screens-explorer { display: flex; flex-direction: column; gap: 8px; min-height: 100%; padding: 10px 10px 16px; }
+.screens-explorer-bar { display: flex; align-items: center; gap: 8px; }
+.screens-explorer-bar > button { flex: 1; min-width: 0; }
+.screens-count { color: var(--muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.screens-tree { display: flex; flex-direction: column; gap: 2px; }
+.screens-hint { margin: 4px 0; color: var(--muted); font-size: var(--text-sm); }
+/* The widget palette: a tile a type, picked (then a click on the screen) or dragged onto it. */
+.widget-palette-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 16px; }
+.widget-palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.widget-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 100%; height: auto; min-height: 72px; padding: 10px 6px; border: 1px solid var(--divider); border-radius: 8px; background: transparent; color: var(--active); font-size: var(--text-sm); cursor: grab; }
+/* A widget's sample: a piece of a screen, the widget drawn on it shrunk; it is the tile's, not the canvas's (no pointer). */
+.widget-sample { position: relative; flex: none; overflow: hidden; border-radius: 4px; font-family: 'LVGL Symbols', 'LVGL Text', var(--font-sans); pointer-events: none; }
+.widget-sample-body { position: absolute; transform-origin: 0 0; }
+.widget-sample .lv-widget { cursor: inherit; }
+.widget-tile:hover:not(:disabled) { border-color: var(--accent); }
+.widget-tile.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.widget-tile:disabled { opacity: 0.5; cursor: default; }
+.widget-tile-name { overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
+/* A palette widget picked: the screen takes it where it is clicked. */
+.screens-stage.is-placing .screens-surface, .screens-stage.is-placing .lv-widget { cursor: crosshair; }
+/* The twin: what the board shows, read only. */
+.screens-stage.is-twin .screens-surface, .screens-stage.is-twin .lv-widget { cursor: default; }
+/* The screens on the action bar, after its fixed buttons: a chip a screen, the shown one selected. */
+.screens-tabs { display: flex; flex: 0 1 auto; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+/* A chip, not a square bar button: as wide as its name. */
+.shell .main-action-bar .screens-tabs > .ui-chip { flex: none; width: auto; height: 32px; padding: 0 12px; border-radius: 16px; white-space: nowrap; }
+
+/* Centre: the stage, the display in the middle of it with its caption under. */
+.screens-stage { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; height: 100%; overflow: hidden; outline: none;
+  background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px); background-size: 16px 16px; }
+.screens-frame { position: relative; flex: none; box-shadow: 0 0 0 1px var(--divider), 0 8px 24px var(--shadow); }
+.screens-surface { position: absolute; top: 0; left: 0; overflow: hidden; transform-origin: 0 0; font-family: 'LVGL Symbols', 'LVGL Text', var(--font-sans); user-select: none; }
+.screens-surface.is-selected { outline: calc(2px / var(--zoom)) solid var(--accent); outline-offset: calc(-2px / var(--zoom)); }
+.screens-caption { color: var(--muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+
+/* A widget in px of the display, placed in its parent's content box. */
+.lv-widget { position: absolute; box-sizing: border-box; cursor: move; }
+.lv-widget.is-selected { outline: calc(2px / var(--zoom)) solid var(--accent); outline-offset: calc(1px / var(--zoom)); z-index: 1; }
+.lv-label { min-width: 2px; min-height: 1lh; white-space: pre; }
+/* A label's text typed in place: the caret in the text's colour, no frame of its own (the selection's outline is the label's). */
+.lv-text.is-typing { display: inline-block; min-width: 1px; outline: none; caret-color: currentColor; cursor: text; }
+.lv-label.is-fixed { overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A value of the program with no live one yet: its name, marked as the editor's, not the board's. */
+.lv-slot { border-radius: 3px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.lv-bar { overflow: hidden; }
+.lv-bar-indicator { height: 100%; }
+.lv-arc-drawing { position: absolute; top: 0; left: 0; overflow: visible; }
+/* A chart's grid over its content box; its lines reach across the padding and the border, to the chart's edges. */
+.lv-chart-grid { position: absolute; }
+.lv-chart-row { position: absolute; height: 1px; }
+.lv-chart-column { position: absolute; width: 1px; }
+/* The twin's chart: its points as a line over the grid, in its content box. */
+.lv-chart-line { position: absolute; overflow: visible; }
+/* A container's content box: what it holds is clipped (by its clip-path) to the container's box, not its own resize corner. */
+.lv-content { position: absolute; }
+/* The resize corner, the same size on the window whatever the zoom. */
+.screens-handle { position: absolute; right: calc(-6px / var(--zoom)); bottom: calc(-6px / var(--zoom)); width: calc(10px / var(--zoom)); height: calc(10px / var(--zoom));
+  border: calc(1px / var(--zoom)) solid var(--on-accent); border-radius: calc(2px / var(--zoom)); background: var(--accent); cursor: nwse-resize; }
+
+.screens-details { display: flex; flex-direction: column; gap: 10px; }
+.screens-bound-icon { width: 11px; height: 11px; }
+
+/* The Variables tab of the Screens left panel (variables + block outputs) */
+.screens-data-section { display: flex; flex-direction: column; gap: 4px; }
+.screens-section-head { display: flex; align-items: center; gap: 6px; padding: 4px 4px 2px; color: var(--muted); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.screens-section-head svg { width: 13px; height: 13px; }
+
+/* Bindable property rows in ScreenDetails */
+.bind-row-wrap { position: relative; display: flex; flex-direction: column; gap: 4px; border-radius: 6px; }
+.bind-row-wrap.is-over { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bind-static-wrap { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.bind-static-control { flex: 1 1 auto; min-width: 0; }
+.bind-trigger { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; border: 1px solid var(--divider); border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+.bind-trigger svg { width: 13px; height: 13px; }
+.bind-trigger:hover, .bind-trigger.is-open { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.bind-trigger.has-picked { border-style: dashed; border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.bind-chip { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 2px 6px 2px 8px; border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--divider)); border-radius: 6px; background: color-mix(in srgb, var(--accent) 12%, var(--background)); }
+.bind-chip-icon { flex: none; width: 13px; height: 13px; color: var(--accent); }
+.bind-chip-name { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--active); font: var(--text-sm) var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.bind-chip-clear { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; }
+.bind-chip-clear svg { width: 13px; height: 13px; }
+.bind-chip-clear:hover { color: var(--color-red); background: color-mix(in srgb, var(--color-red) 14%, transparent); }
+.bind-mode-group { display: inline-flex; gap: 4px; }
+
+/* Label text template editor (Expressions-style chips) */
+.tpl-editor { display: flex; flex-direction: column; gap: 6px; }
+.tpl-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.tpl-toolbar .tpl-meta { margin-right: auto; }
+/* The board's symbols (LV_SYMBOL_*: FontAwesome glyphs in its fonts), cut out by tools/gen_lvgl_symbols.py. */
+@font-face { font-family: 'LVGL Symbols'; src: url('./lvgl-symbols.woff') format('woff'); unicode-range: U+F000-F8FF; }
+/* The board's text font: LVGL's Montserrat-Medium, the characters its built-in fonts carry (gen_lvgl_symbols.py); any weight. */
+@font-face { font-family: 'LVGL Text'; src: url('./lvgl-text.woff') format('woff'); font-weight: 100 900; }
+.tpl-editor, .tpl-editor input, .lvgl-symbol { font-family: 'LVGL Symbols', var(--font-sans); }
+.tpl-symbols { display: grid; grid-template-columns: repeat(auto-fill, minmax(32px, 1fr)); max-height: 168px; overflow-y: auto; }
+.tpl-symbols .lvgl-symbol { display: block; width: 100%; text-align: center; font-size: var(--text-md); }
+.tpl-meta { color: var(--muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.tpl-view { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; min-height: 34px; padding: 5px 8px; border: 1px solid var(--divider); border-radius: 6px; background: var(--background); color: var(--active); font-size: var(--text-md); line-height: 20px; cursor: text; }
+.tpl-view:hover { border-color: color-mix(in srgb, var(--active) 25%, var(--divider)); }
+.tpl-view.is-over, .tpl-input.is-over { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.tpl-input { width: 100%; height: 34px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 6px; background: var(--background); color: var(--active); font: var(--text-md) var(--font-mono); outline: none; }
+.tpl-chip { display: inline-flex; align-items: center; border-radius: 4px; background: color-mix(in srgb, var(--accent) 20%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent); }
+.tpl-chip-label { display: inline-flex; align-items: center; gap: 3px; width: auto; height: auto; padding: 1px 5px; border: 0; background: transparent; color: var(--active); font: var(--text-sm) var(--font-mono); cursor: pointer; }
+.tpl-chip-fmt { color: var(--accent); font-weight: 600; }
+.tpl-chip-remove { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.tpl-chip-remove svg { width: 11px; height: 11px; }
+.tpl-chip-remove:hover { color: var(--color-red); }
+.tpl-mode-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }

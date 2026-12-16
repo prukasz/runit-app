@@ -1,0 +1,115 @@
+import { firmwareConst } from '@engine/generated/firmware'
+import { decodeStruct, structSize } from '../catalog/structCodec'
+import type { ErrorField, ErrorInfo, LinkDefinitions } from '../definitions'
+
+/*
+ * The error record of an ERROR answer, and of every record on the errors stream (errors.md "Error record"):
+ *
+ *   [src u8]   0 internal (no request), 1 command, 2 board (about another board as a whole)
+ *   [time u64 LE]  the board's clock (UTC ms) when it was reported; before 2020 the clock was never set: a time since the start
+ *   src 2: [board u8]   the board the error is about
+ *   src 1: [from u8][seq u16][flags u8][req_len u8: bits 0-6 length, bit 7 cut][request]   (err_record_cmd_t: who sent it)
+ *   [chain]    [count u8: bits 0-6, bit 7 cut] then per node [tag u32][len u8][payload]; a node's severity is its tag's (errors.json)
+ *
+ * The chain starts with the route (one `ERR_ROUTER_KEY` per level) and ends with the root cause.
+ */
+
+export interface ErrorNode {
+  readonly tag: number
+  readonly severity: number
+  readonly payload: Uint8Array
+  /** From errors.json, when the firmware publishes the tag. */
+  readonly info?: ErrorInfo
+  /** The payload's fields by name, when the tag is published (a u64 as a bigint). */
+  readonly fields?: Readonly<Record<string, FieldValue>>
+}
+
+/** A board clock reading from this is a date (a client set it); before it, a time since the start (`BOARD_TIME_SET_AFTER_MS`). */
+export const CLOCK_SET_AFTER_MS = firmwareConst('BOARD_TIME_SET_AFTER_MS')
+
+export interface ErrorRecord {
+  readonly source: 'internal' | 'command'
+  /** The board's clock when it reported the error (ms): UTC when it is at least CLOCK_SET_AFTER_MS, else since the start. */
+  readonly time: number
+  /** The command: `sender` the peer id that sent it (a client's, or 0xFE the board itself), its seq and flags, its request. */
+  readonly command?: { readonly sender: number; readonly seq: number; readonly flags: number; readonly request: Uint8Array; readonly requestCut: boolean }
+  readonly chain: readonly ErrorNode[]
+  readonly chainCut: boolean
+  /** The root cause: the last node. */
+  readonly cause?: ErrorNode
+}
+
+/** A field's value: a number, a bigint for a 64-bit field, text for a `chars` field. */
+export type FieldValue = number | bigint | string
+
+const readField = (view: DataView, field: ErrorField): FieldValue | undefined => {
+  if (field.offset + field.size > view.byteLength) return undefined
+  switch (field.type) {
+    case 'u8': return view.getUint8(field.offset)
+    case 'i8': return view.getInt8(field.offset)
+    case 'u16': return view.getUint16(field.offset, true)
+    case 'i16': return view.getInt16(field.offset, true)
+    case 'u32': return view.getUint32(field.offset, true)
+    case 'i32': return view.getInt32(field.offset, true)
+    case 'u64': return view.getBigUint64(field.offset, true)
+    case 'i64': return view.getBigInt64(field.offset, true)
+    case 'f32': return view.getFloat32(field.offset, true)
+    case 'chars': return new TextDecoder().decode(new Uint8Array(view.buffer, view.byteOffset + field.offset, field.size)).replace(/\0[\s\S]*$/, '')
+    default: return undefined
+  }
+}
+
+const fieldsOf = (info: ErrorInfo, payload: Uint8Array): Record<string, FieldValue> => {
+  const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength)
+  const out: Record<string, FieldValue> = {}
+  for (const field of info.fields) {
+    const value = readField(view, field)
+    if (value !== undefined) out[field.name] = value
+  }
+  return out
+}
+
+/** The record, or undefined when the bytes are not one (cut short). A tag the catalog does not know keeps its raw payload. */
+export const decodeErrorRecord = (defs: LinkDefinitions, data: Uint8Array, catalog?: ReadonlyMap<number, ErrorInfo>): ErrorRecord | undefined => {
+  if (data.length < 1) return undefined
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
+  let at = 0
+  const src = data[at++]
+  const source = src === defs.errorRecord.srcCommand ? 'command' : 'internal'
+  if (data.length < at + defs.errorRecord.stampBytes) return undefined
+  const stamp = view.getBigUint64(at, true)
+  at += defs.errorRecord.stampBytes
+  const time = Number(stamp)
+  let command: ErrorRecord['command']
+  if (source === 'command') {
+    const cmdHdrSize = structSize('err_record_cmd_t')
+    const cmdHdr = decodeStruct('err_record_cmd_t', data, at)
+    if (!cmdHdr) return undefined
+    const lengthByte = cmdHdr.req_len as number
+    const length = lengthByte & ~defs.errorRecord.requestCut & 0xff
+    const header = { sender: cmdHdr.from as number, seq: cmdHdr.seq as number, flags: cmdHdr.flags as number }
+    at += cmdHdrSize
+    if (data.length < at + length) return undefined
+    command = { ...header, request: data.slice(at, at + length), requestCut: (lengthByte & defs.errorRecord.requestCut) !== 0 }
+    at += length
+  }
+  if (data.length < at + 1) return undefined
+  const countByte = data[at++]!
+  const chain: ErrorNode[] = []
+  const nodeHdrSize = structSize('err_record_node_hdr')
+  for (let i = 0; i < (countByte & ~defs.errorRecord.requestCut & 0xff); i++) {
+    const nodeHdr = decodeStruct('err_record_node_hdr', data, at)
+    if (!nodeHdr) return undefined
+    const tag = nodeHdr.tag as number
+    const length = nodeHdr.len as number
+    at += nodeHdrSize
+    if (data.length < at + length) return undefined
+    const payload = data.slice(at, at + length)
+    at += length
+    const info = catalog?.get(tag)
+    const severity = info?.severity ?? 0
+    chain.push({ tag, severity, payload, ...(info ? { info, fields: fieldsOf(info, payload) } : {}) })
+  }
+  const cause = chain.at(-1)
+  return { source, time, ...(command ? { command } : {}), chain, chainCut: (countByte & defs.errorRecord.requestCut) !== 0, ...(cause ? { cause } : {}) }
+}

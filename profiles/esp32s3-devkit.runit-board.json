@@ -1,0 +1,108 @@
+{
+  "format": "runit-project",
+  "version": 1,
+  "name": "ESP32-S3 DevKit",
+  "program": {
+    "variables": [],
+    "blocks": []
+  },
+  "devices": [
+    {
+      "id": 0,
+      "type": "esp32s3_gpio",
+      "name": "ESP32-S3 GPIO",
+      "config": {},
+      "defaults": []
+    },
+    {
+      "id": 1,
+      "type": "esp32s3_i2c",
+      "name": "Internal I2C",
+      "config": {
+        "port": 0,
+        "pullup": 1,
+        "sda": {
+          "device": 0,
+          "pin": 15
+        },
+        "scl": {
+          "device": 0,
+          "pin": 16
+        }
+      },
+      "defaults": []
+    },
+    {
+      "id": 2,
+      "type": "esp32s3_i2c",
+      "name": "User I2C",
+      "config": {
+        "port": 1,
+        "pullup": 1,
+        "sda": {
+          "device": 0,
+          "pin": 40
+        },
+        "scl": {
+          "device": 0,
+          "pin": 41
+        }
+      },
+      "defaults": []
+    }
+  ],
+  "boardDefaults": [],
+  "actions": [],
+  "pinAliases": [],
+  "settings": {
+    "values": {},
+    "tables": {}
+  },
+  "canvas": {
+    "blocks": {},
+    "chips": []
+  },
+  "reservedPins": [
+    {
+      "device": 0,
+      "pin": 19,
+      "label": "USB D-",
+      "reason": "ESP32-S3 USB-Serial-JTAG data minus"
+    },
+    {
+      "device": 0,
+      "pin": 20,
+      "label": "USB D+",
+      "reason": "ESP32-S3 USB-Serial-JTAG data plus"
+    },
+    {
+      "device": 0,
+      "pin": 0,
+      "label": "BOOT Strapping",
+      "reason": "ESP32-S3 boot strap pin"
+    },
+    {
+      "device": 0,
+      "pin": 45,
+      "label": "VDD_SPI Strapping",
+      "reason": "ESP32-S3 SPI voltage strap pin"
+    },
+    {
+      "device": 0,
+      "pin": 46,
+      "label": "ROM Strapping",
+      "reason": "ESP32-S3 ROM boot log strap pin"
+    }
+  ],
+  "power": {
+    "limits": {
+      "max_mV": 5000,
+      "max_mA": 1500,
+      "reserve_mW": 1000,
+      "unknown_source_mA": 1500,
+      "vreg_efficiency_pct": 90
+    },
+    "rails": []
+  },
+  "platform": "esp32s3"
+}

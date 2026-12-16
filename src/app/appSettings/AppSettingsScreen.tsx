@@ -1,0 +1,42 @@
+import { Card, CardStack, FormRow, PageShell, ScreenNote, SegmentedSwitch, Slider, Switch } from '@ui/components'
+import { useAppPrefs } from './AppPrefs'
+
+/*
+ * The Project view's App settings tab: local preferences for this computer (not stored in the project or on the board).
+ */
+
+const percent = (factor: number) => `${Math.round(factor * 100)} %`
+
+export function AppSettingsScreen() {
+  const prefs = useAppPrefs()
+  const { theme, setTheme: onTheme, zoom } = prefs
+  return (
+    <PageShell>
+      <CardStack>
+        <Card title="Appearance">
+          <FormRow label="Theme">
+            <SegmentedSwitch label="Theme" value={theme} options={[['dark', 'Dark'], ['light', 'Light']]} onChange={onTheme} />
+          </FormRow>
+          <FormRow label="Interface scale" note="Ctrl + / Ctrl − also change it, Ctrl 0 resets to 130 %.">
+            {zoom.zoom === undefined
+              ? <ScreenNote>Available in the desktop app. In a browser, use browser zoom (Ctrl + / Ctrl −).</ScreenNote>
+              : <Slider label="Interface scale" min={0.7} max={2} step={0.1} value={zoom.zoom} format={percent} onChange={zoom.setZoom} />}
+          </FormRow>
+        </Card>
+        <Card title="Controls" help="Fields marked by descriptors as ranges or two-state choices can render as sliders or switches.">
+          <FormRow label="Sliders for ranges" note="Show bounded numeric fields as sliders instead of number inputs.">
+            <Switch label={prefs.sliders ? 'On' : 'Off'} checked={prefs.sliders} onChange={prefs.setSliders} />
+          </FormRow>
+          <FormRow label="Switches for on / off" note="Show two-state choices as toggle switches instead of dropdowns.">
+            <Switch label={prefs.switches ? 'On' : 'Off'} checked={prefs.switches} onChange={prefs.setSwitches} />
+          </FormRow>
+        </Card>
+        <Card title="Board profiles" help="The built-in profiles (runIT PCB, the devkits) are locked: unlocking one makes a copy of it to change. With this on, it is unlocked and changed in place instead; Restore (Board profile) takes it back as it ships.">
+          <FormRow label="Edit built-in profiles" note="Unlock and change a built-in board profile in place instead of making a copy.">
+            <Switch label={prefs.builtInEdits ? 'On' : 'Off'} checked={prefs.builtInEdits} onChange={prefs.setBuiltInEdits} />
+          </FormRow>
+        </Card>
+      </CardStack>
+    </PageShell>
+  )
+}
