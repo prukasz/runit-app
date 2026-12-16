@@ -3,6 +3,9 @@ import { ArrowLeftRight, ListChecks, Lock, Play, Plus, RotateCcw } from 'lucide-
 import { bundledEnums, deviceCall, frameRequest, onboardActions, PIN_REF_SIZE } from '@backend'
 import type { Request } from '@backend'
 import { ActionRow, Badge, Button, Card, CardStack, ChoiceField, DeviceTile, EditableField, FormGrid, FormRow, PageShell, PaletteSearch, PanelHeader, RefPill, ScreenNote, TreeSlab, bestMatch, deviceIcon, matchesSearch, useErrorToast } from '@ui/components'
+import { JsonLayoutRenderer } from '@ui/framework'
+import type { LayoutNode } from '@ui/framework'
+import workspaceSpec from '../ui-specs/workspace.json'
 import { ErrorsCard } from '../console/ErrorView'
 import { useErrors } from '../console/useConsole'
 import type { Choice } from '@ui/components'
@@ -336,21 +339,26 @@ function RemoteGhostScreen({ device, state, onOpenRemoteDevice, onOpenBoards }: 
         <Badge tone="neutral" title={`Remote alias of device ${remoteId} on ${boardName}`}>Remote · {boardName}</Badge>
         <LiveBadge device={device} live={state.live.get(device.id)} connected={state.connected} />
       </PanelHeader>
-      <CardStack>
-        <ErrorsCard about={`device:${device.id}`} />
-        <Card title="Remote alias" subhead={`Lives on ${boardName} (device ${remoteId}). Its settings, pin modes and start commands are edited on that board.`}>
-          <ActionRow inline>
-            {onOpenRemoteDevice && (
-              <Button size="sm" onClick={() => { if (!onOpenRemoteDevice(boardId, remoteId)) onOpenBoards?.() }}>
-                <ArrowLeftRight aria-hidden="true" />Edit on {boardName}
-              </Button>
-            )}
-            {onOpenBoards && <Button size="sm" onClick={onOpenBoards}>Open Boards</Button>}
-          </ActionRow>
-        </Card>
-        <PolicyCard device={device} state={state} />
-        <LinksCard device={device} state={state} />
-      </CardStack>
+      <JsonLayoutRenderer
+        nodes={workspaceSpec.screens.deviceRemote as unknown as readonly LayoutNode[]}
+        slots={{
+          errors: () => <ErrorsCard about={`device:${device.id}`} />,
+          'remote-alias': () => (
+            <Card title="Remote alias" subhead={`Lives on ${boardName} (device ${remoteId}). Its settings, pin modes and start commands are edited on that board.`}>
+              <ActionRow inline>
+                {onOpenRemoteDevice && (
+                  <Button size="sm" onClick={() => { if (!onOpenRemoteDevice(boardId, remoteId)) onOpenBoards?.() }}>
+                    <ArrowLeftRight aria-hidden="true" />Edit on {boardName}
+                  </Button>
+                )}
+                {onOpenBoards && <Button size="sm" onClick={onOpenBoards}>Open Boards</Button>}
+              </ActionRow>
+            </Card>
+          ),
+          policy: () => <PolicyCard device={device} state={state} />,
+          links: () => <LinksCard device={device} state={state} />,
+        }}
+      />
     </>
   )
 }
@@ -365,16 +373,19 @@ function DeviceScreen({ device, state }: { device: DeviceInfo; state: DevicesSta
         <LiveBadge device={device} live={state.live.get(device.id)} connected={state.connected} />
       </PanelHeader>
       {device.description && <ScreenNote>{device.description}</ScreenNote>}
-      <CardStack>
-        <ErrorsCard about={`device:${device.id}`} />
-        <BoardCard device={device} state={state} />
-        <SettingsCard device={device} state={state} />
-        {extraSettingCommands(device.type).map((cmd) => <OwnSettingCard key={cmd.id} device={device} command={cmd} state={state} />)}
-        <PolicyCard device={device} state={state} />
-        <PinsCard device={device} state={state} />
-        <StartCard device={device} state={state} />
-        <LinksCard device={device} state={state} />
-      </CardStack>
+      <JsonLayoutRenderer
+        nodes={workspaceSpec.screens.device as unknown as readonly LayoutNode[]}
+        slots={{
+          errors: () => <ErrorsCard about={`device:${device.id}`} />,
+          board: () => <BoardCard device={device} state={state} />,
+          settings: () => <SettingsCard device={device} state={state} />,
+          'extra-settings': () => <>{extraSettingCommands(device.type).map((cmd) => <OwnSettingCard key={cmd.id} device={device} command={cmd} state={state} />)}</>,
+          policy: () => <PolicyCard device={device} state={state} />,
+          pins: () => <PinsCard device={device} state={state} />,
+          start: () => <StartCard device={device} state={state} />,
+          links: () => <LinksCard device={device} state={state} />,
+        }}
+      />
     </>
   )
 }
@@ -408,15 +419,7 @@ function ActionScreen({ action, state }: { action: ProjectAction; state: Devices
   )
 }
 
-const DEVICE_CATEGORY_LABELS: Readonly<Record<string, string>> = {
-  io: 'IO & Expanders',
-  motor: 'Motors & Actuators',
-  power: 'Power',
-  display: 'Displays',
-  sensor: 'Sensors',
-  bus: 'Buses',
-  virtual: 'Virtual & Test',
-}
+const DEVICE_CATEGORY_LABELS: Readonly<Record<string, string>> = workspaceSpec.deviceCategories
 
 const categoryLabel = (key: string): string => DEVICE_CATEGORY_LABELS[key] ?? `${key.charAt(0).toUpperCase()}${key.slice(1)}`
 

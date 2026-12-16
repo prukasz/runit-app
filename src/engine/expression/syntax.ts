@@ -1,14 +1,12 @@
 import { firmwareConst, getFirmware } from '../generated/firmware'
+import expressionSyntaxJson from './expression_syntax.json'
 
 /*
  * The two expression blocks share one stack machine (`vm_expr_core.h`): a program is a list of opcodes, `IN` and `K` followed
- * by one operand byte (an input pin, a constant), everything else taking its operands from the stack, with no jumps. The
- * opcode numbers come from generated/common/enums.json (`vm_expr_op_e`, `vm_bit_op_e`); the stack effect of each and
- * `VM_EXPR_STACK_MAX` come from generated/common/firmware.json (extracted from `vm_expr_ops` / `vm_bit_ops` in `vm_expr_core.h`).
- *
- *   float   a + b  a - b  a * b  a / b  a mod b  a ^ b (power)   comparisons   and or xor not   c ? t : f   functions
- *   bit     a | b  a ^ b  a & b  a << b  a >> b  a >>> b  ~a   functions (rol, ror, bit, setbit, clearbit, togglebit, ...)
- *   both    inN reads input N; numbers; true and false; pi and e (float); every function by its alias or its opcode name
+ * by one operand byte (an input pin, a constant), everything else taking its operands from the stack, with no jumps.
+ *   - Opcode numbers: `generated/common/enums.json` (`vm_expr_op_e`, `vm_bit_op_e`)
+ *   - Stack effects & `VM_EXPR_STACK_MAX`: `generated/common/firmware.json` (`vm_expr_ops`, `vm_bit_ops`)
+ *   - Operator precedence, aliases & constants: `expression_syntax.json`
  */
 
 export type Flavor = 'float' | 'bit'
@@ -25,8 +23,8 @@ export interface OpInfo {
 /** The opcode table of `vm_expr_core.h` (`vm_expr_ops`, `vm_bit_ops`), loaded from `generated/common/firmware.json`. */
 export const OP_INFO: Readonly<Record<Flavor, Readonly<Record<string, OpInfo>>>> = getFirmware().tables.vm_expr_ops
 
-/** The stack plumbing: in the bytecode, never written in a formula. */
-const PLUMBING: ReadonlySet<string> = new Set(['END', 'IN', 'K', 'DUP', 'DROP', 'SWAP'])
+/** The stack plumbing: in the bytecode, never written in a formula (`expression_syntax.json`). */
+const PLUMBING: ReadonlySet<string> = new Set(expressionSyntaxJson.plumbing)
 
 export interface Syntax {
   /** Binary operators by precedence, low to high: [symbol, opcode name]. Words (`or`, `mod`) are operators too. */
@@ -42,33 +40,9 @@ export interface Syntax {
   readonly ternary: boolean
 }
 
-export const SYNTAX: Readonly<Record<Flavor, Syntax>> = {
-  float: {
-    binary: [
-      [['or', 'OR'], ['||', 'OR']],
-      [['xor', 'XOR']],
-      [['and', 'AND'], ['&&', 'AND']],
-      [['==', 'EQ'], ['!=', 'NE']],
-      [['<', 'LT'], ['<=', 'LE'], ['>', 'GT'], ['>=', 'GE']],
-      [['+', 'ADD'], ['-', 'SUB']],
-      [['*', 'MUL'], ['/', 'DIV'], ['mod', 'MOD'], ['%', 'MOD']],
-    ],
-    unary: { '-': 'NEG', '!': 'NOT', not: 'NOT' },
-    power: ['^', 'POW'],
-    names: { recip: 'RECIP', sq: 'SQUARE', square: 'SQUARE', ln: 'LOG', log: 'LOG', select: 'SEL' },
-    constants: { pi: Math.fround(Math.PI), e: Math.fround(Math.E), true: 1, false: 0 },
-    ternary: true,
-  },
-  bit: {
-    binary: [[['|', 'OR']], [['^', 'XOR']], [['&', 'AND']], [['<<', 'SHL'], ['>>', 'SHR'], ['>>>', 'SAR']]],
-    unary: { '~': 'NOT' },
-    names: { setbit: 'SET', clearbit: 'CLR', togglebit: 'TGL', popcnt: 'POPCNT', popcount: 'POPCNT', set: 'SET', clear: 'CLR', toggle: 'TGL', bit: 'GET' },
-    constants: { true: 1, false: 0 },
-    ternary: false,
-  },
-}
+export const SYNTAX: Readonly<Record<Flavor, Syntax>> = expressionSyntaxJson.flavors as unknown as Readonly<Record<Flavor, Syntax>>
 
-export const SYMBOLS = ['>>>', '<<', '>>', '<=', '>=', '==', '!=', '&&', '||', '+', '-', '*', '/', '%', '^', '(', ')', ',', '?', ':', '<', '>', '&', '|', '~', '!']
+export const SYMBOLS: readonly string[] = expressionSyntaxJson.symbols
 
 const isName = (text: string): boolean => /^[\p{L}_][\p{L}\p{N}_]*$/u.test(text)
 

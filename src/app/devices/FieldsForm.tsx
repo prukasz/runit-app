@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { ChoiceField, FormGrid, FormRow, HexField, NumberField, Slider, Switch, TextField, ToggleChip } from '@ui/components'
+import { ChoiceField, ColorField, FormGrid, FormRow, HexField, NumberField, Slider, Switch, TextField } from '@ui/components'
 import type { Choice } from '@ui/components'
+import { BitmaskField, BytesField } from '@ui/framework'
 import { bundledServiceCatalog, PIN_REF_SIZE } from '@backend'
 import type { FieldInput, FieldValues, Layout, PinRef, WireField } from '@backend'
 import { boardDeviceId, deviceChannels, devicePins, pinList, isReserved, noPinReady, offersMember, pinChoiceLabel, pinHint, pinNamer, pinNumber, pinNotes, pinReady, usedBy } from './devices'
@@ -8,7 +9,6 @@ import type { DeviceInfo } from './devices'
 import { useAppPrefs } from '../appSettings/AppPrefs'
 import type { BoardDescriptor } from './boardDescriptor'
 import { RAW } from '@engine/compiler'
-import { hexBytes } from '@ui/hex'
 
 /*
  * The fields of a layout as a form: a device's config, a command's arguments. Each field gets the control its descriptor
@@ -191,22 +191,15 @@ function FieldControl({ field, value, onChange, context, missing, disabled, layo
   }
   // A bitmask with named bits: one chip per named bit, on or off; the bits the descriptor does not name are not offered.
   if (field.bits) {
-    const mask = Number(value ?? 0)
-    return (
-      <span className="fields-bits">
-        {field.bits.map((b) => {
-          const on = ((mask >> b.bit) & 1) === 1
-          return <ToggleChip key={b.bit} selected={on} disabled={disabled} onClick={() => onChange(mask ^ (1 << b.bit))}>{b.label}</ToggleChip>
-        })}
-      </span>
-    )
+    return <BitmaskField bits={field.bits} value={Number(value ?? 0)} disabled={disabled} onChange={onChange} />
+  }
+  if (field.type === 'color') {
+    return <ColorField aria-label={label} value={typeof value === 'string' ? value : undefined} inherited="#000000" disabled={disabled} onChange={(next) => next !== undefined && onChange(next)} />
   }
   if (field.type === 'boolean') return <Switch label={value ? 'On' : 'Off'} checked={Boolean(value)} onChange={onChange} disabled={disabled} />
   if (field.rawType === 'string') return <TextField aria-label={label} disabled={disabled} value={typeof value === 'string' ? value : ''} onChange={(event) => onChange(event.target.value)} />
   if (field.rawType === 'bytes') {
-    const bytes = Array.isArray(value) ? (value as number[]) : []
-    return <TextField aria-label={`${label} (hex)`} disabled={disabled} placeholder="00 01 ff" defaultValue={hexBytes(bytes)}
-      onChange={(event) => { const parts = event.target.value.trim().split(/[\s,]+/).filter(Boolean).map((h) => parseInt(h, 16)); if (parts.every((b) => b >= 0 && b <= 0xff)) onChange(parts) }} />
+    return <BytesField label={label} disabled={disabled} value={Array.isArray(value) ? (value as number[]) : []} onChange={onChange} />
   }
   // The raw type's own range (the engine's); a float has none.
   const raw = field.rawType === 'float' ? undefined : RAW[field.rawType as keyof typeof RAW]

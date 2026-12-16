@@ -1,4 +1,5 @@
 import type { FieldRecord } from '../catalog/codec'
+import { decodeStruct, structSize } from '../catalog/structCodec'
 import type { ServiceCatalog } from '../catalog/services'
 import type { LinkDefinitions } from '../definitions'
 import { createProviderCall, readProviderFrame, serviceCall } from './calls'
@@ -79,29 +80,48 @@ export interface LiveGattService {
 /** The call that reads the table. */
 export const bleTableCall = (catalog: ServiceCatalog): ServiceCall => serviceCall(catalog, BLE_WAYS.table.service, BLE_WAYS.table.command)
 
-const u16 = (d: Uint8Array, at: number): number => d[at]! | (d[at + 1]! << 8)
+const textDecoder = new TextDecoder()
 
 /**
- * `BLE LIST`'s answer, whose layout the descriptor gives in words (a list of lists, names NUL-ended): `u8 count`, per service
- * `u16 uuid, u8 flags, u8 n`, then n × `u16 uuid, u8 flags, u16 tx, name\0`.
+ * `BLE LIST`'s answer: `u8 count`, per service `sys_ble_list_svc_hdr`, then `count` × (`sys_ble_list_chr_hdr`, `name\0`).
  */
 export const decodeBleTable = (defs: LinkDefinitions, data: Uint8Array): LiveGattService[] => {
   const { service: svc, characteristic: chr } = defs.ble
+  const svcHdrSize = structSize('sys_ble_list_svc_hdr')
+  const chrHdrSize = structSize('sys_ble_list_chr_hdr')
   const services: LiveGattService[] = []
   let at = 1
-  for (let s = 0; s < (data[0] ?? 0) && at + 4 <= data.length; s++) {
-    const [uuid, flags, n] = [u16(data, at), data[at + 2]!, data[at + 3]!]
-    at += 4
+  for (let s = 0; s < (data[0] ?? 0); s++) {
+    const svcHdr = decodeStruct('sys_ble_list_svc_hdr', data, at)
+    if (!svcHdr) break
+    at += svcHdrSize
+    const flags = Number(svcHdr.flags)
+    const n = Number(svcHdr.count)
     const characteristics: LiveCharacteristic[] = []
-    for (let c = 0; c < n && at + 5 <= data.length; c++) {
-      const f = data[at + 2]!
-      let end = at + 5
+    for (let c = 0; c < n; c++) {
+      const chrHdr = decodeStruct('sys_ble_list_chr_hdr', data, at)
+      if (!chrHdr) break
+      const f = Number(chrHdr.flags)
+      const nameStart = at + chrHdrSize
+      let end = nameStart
       while (end < data.length && data[end] !== 0) end++
-      const name = new TextDecoder().decode(data.subarray(at + 5, end))
-      characteristics.push({ uuid: u16(data, at), name, write: (f & chr.write) !== 0, indicate: (f & chr.indicate) !== 0, notify: (f & chr.notify) !== 0, framed: (f & chr.framed) !== 0 })
+      const name = textDecoder.decode(data.subarray(nameStart, end))
+      characteristics.push({
+        uuid: Number(chrHdr.uuid),
+        name,
+        write: (f & chr.write) !== 0,
+        indicate: (f & chr.indicate) !== 0,
+        notify: (f & chr.notify) !== 0,
+        framed: (f & chr.framed) !== 0,
+      })
       at = end + 1
     }
-    services.push({ uuid, primary: (flags & svc.primary) !== 0, locked: (flags & svc.locked) !== 0, characteristics })
+    services.push({
+      uuid: Number(svcHdr.uuid),
+      primary: (flags & svc.primary) !== 0,
+      locked: (flags & svc.locked) !== 0,
+      characteristics,
+    })
   }
   return services
 }

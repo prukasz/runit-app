@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react'
 import { ArrowLeftRight, Bluetooth, Cable, Cpu, Plus, Radar, Trash2, Unplug } from 'lucide-react'
 import { bleScanRead, bleScanStart, Sessions } from '@backend'
 import type { RunitLink, ScannedBleBoard, Services } from '@backend'
-import { ActionRow, Button, Card, CardStack, FieldError, FormRow, PageShell, ScreenNote, SelectField, TextField, errorText, useErrorToast } from '@ui/components'
+import { ActionRow, Button, Card, ChoiceField, FieldError, FormRow, PageShell, ScreenNote, TextField, errorText, useErrorToast } from '@ui/components'
+import { JsonLayoutRenderer } from '@ui/framework'
+import type { LayoutNode } from '@ui/framework'
+import workspaceSpec from '../ui-specs/workspace.json'
 import type { ProjectState } from '../project/useProject'
 import { serializeProject } from '../project/projectFile'
 import type { ProjectBoard } from '../project/projectFile'
@@ -190,12 +193,16 @@ export function BoardsScreen({ project, link, services, connected, viewId, bleAd
         </FormRow>
         {!up && remotes!.boards.length > 0 && (
           <FormRow label="Link" note="The link it is found on. A new link finds a board by its id, else the first board never found.">
-            <SelectField aria-label="Link" value={remote?.key ?? ''} onChange={(event) => project.edit((p) => withBoardLink(p, b.id, event.target.value || undefined))}>
-              <option value="">None yet</option>
-              {remotes!.boards.filter((r) => r.board === undefined || r.board === b.id || !boards.some((o) => o.id === r.board)).map((r) => (
-                <option key={r.key} value={r.key}>{linkName(r.target)}{r.target.kind === 'ble' ? ` (${r.target.link.addr})` : ''}</option>
-              ))}
-            </SelectField>
+            <ChoiceField<string>
+              aria-label="Link"
+              value={remote?.key}
+              emptyLabel="None yet"
+              placeholder="None yet"
+              choices={remotes!.boards
+                .filter((r) => r.board === undefined || r.board === b.id || !boards.some((o) => o.id === r.board))
+                .map((r) => ({ value: r.key, label: `${linkName(r.target)}${r.target.kind === 'ble' ? ` (${r.target.link.addr})` : ''}` }))}
+              onChange={(key) => project.edit((p) => withBoardLink(p, b.id, key || undefined))}
+            />
           </FormRow>
         )}
         {b.ble && (
@@ -216,81 +223,79 @@ export function BoardsScreen({ project, link, services, connected, viewId, bleAd
 
   return (
     <PageShell>
-      <CardStack>
-        {problems.length > 0 && (
-          <Card title="Configuration issues">
-            {problems.map((p) => <FieldError key={p}>{p}</FieldError>)}
-          </Card>
-        )}
-
-        <Card title="This board" icon={<Cpu aria-hidden="true" />}>
-          <FormRow label="Board ID" note="Given by the app when the board is connected.">
-            <span>{ownId ?? viewId ?? project.project.boardId ?? '-'}</span>
-          </FormRow>
-          <FormRow
-            label="Name"
-            note={connected ? 'The name the board announces over Bluetooth and MQTT (up to 15 characters, saved on the board with its id). No two boards of a project share one.' : 'Connect the board to change its name.'}
-          >
+      <JsonLayoutRenderer
+        nodes={workspaceSpec.screens.boards as unknown as readonly LayoutNode[]}
+        flags={{ hasProblems: problems.length > 0, canAddBoard: remotes !== undefined }}
+        slots={{
+          problems: () => <>{problems.map((p) => <FieldError key={p}>{p}</FieldError>)}</>,
+          'this-board': () => (
+            <>
+              <FormRow label="Board ID" note="Given by the app when the board is connected.">
+                <span>{ownId ?? viewId ?? project.project.boardId ?? '-'}</span>
+              </FormRow>
+              <FormRow
+                label="Name"
+                note={connected ? 'The name the board announces over Bluetooth and MQTT (up to 15 characters, saved on the board with its id). No two boards of a project share one.' : 'Connect the board to change its name.'}
+              >
+                <ActionRow inline>
+                  <TextField aria-label="Board name" maxLength={BOARD_NAME_MAX} disabled={!connected || savingName} value={boardName}
+                    onChange={(event) => setBoardName(event.target.value)}
+                    onKeyDown={(event) => { if (event.key === 'Enter') void saveBoardName() }} />
+                  <Button size="sm" disabled={!connected || savingName || boardName.trim() === savedBoardName || !!nameError} onClick={() => void saveBoardName()}>
+                    Save
+                  </Button>
+                </ActionRow>
+                {nameError && <FieldError>{nameError}</FieldError>}
+              </FormRow>
+              {shownAddress && (
+                <FormRow label="BLE address" note="Remembered in the project.">
+                  <span>{shownAddress}</span>
+                </FormRow>
+              )}
+            </>
+          ),
+          'remote-boards': () => <>{boards.map(boardCard)}</>,
+          'undetected-boards': () => (
+            <>
+              {undetected.map((r) => (
+                <Card key={r.key} title={r.target.kind === 'ble' ? (r.target.link.name || r.target.link.addr) : `Board on ${linkName(r.target)}`}
+                  icon={r.target.kind === 'ble' ? <Bluetooth aria-hidden="true" /> : <Cable aria-hidden="true" />} subhead={status(r)}
+                  actions={<Button size="sm" variant="danger" onClick={() => void remotes!.disconnect(r.key)}><Unplug aria-hidden="true" />Disconnect</Button>} />
+              ))}
+            </>
+          ),
+          'add-board-actions': () => (
             <ActionRow inline>
-              <TextField aria-label="Board name" maxLength={BOARD_NAME_MAX} disabled={!connected || savingName} value={boardName}
-                onChange={(event) => setBoardName(event.target.value)}
-                onKeyDown={(event) => { if (event.key === 'Enter') void saveBoardName() }} />
-              <Button size="sm" disabled={!connected || savingName || boardName.trim() === savedBoardName || !!nameError} onClick={() => void saveBoardName()}>
-                Save
+              <Button size="sm" title="Add a board that is away: its view, profile and devices are made now and written once it is linked" onClick={() => {
+                const own = ownId ?? project.project.boardId
+                const { id } = addBoard(project.project, own)
+                project.edit((p) => addBoard(p, own).project)
+                onOpenBoard?.(id)
+              }}><Plus aria-hidden="true" />Offline</Button>
+              <Button size="sm" variant="primary" disabled={!connected || scanning || hasBle}
+                title={hasBle ? 'The main board has one Bluetooth link: disconnect that board first' : !connected ? 'Connect the main board first' : 'Look for boards nearby'}
+                onClick={() => void startScan()}>
+                <Radar aria-hidden="true" />{scanning ? 'Scanning…' : 'Scan'}
               </Button>
             </ActionRow>
-            {nameError && <FieldError>{nameError}</FieldError>}
-          </FormRow>
-          {shownAddress && (
-            <FormRow label="BLE address" note="Remembered in the project.">
-              <span>{shownAddress}</span>
-            </FormRow>
-          )}
-        </Card>
-
-        {boards.map(boardCard)}
-
-        {undetected.map((r) => (
-          <Card key={r.key} title={r.target.kind === 'ble' ? (r.target.link.name || r.target.link.addr) : `Board on ${linkName(r.target)}`}
-            icon={r.target.kind === 'ble' ? <Bluetooth aria-hidden="true" /> : <Cable aria-hidden="true" />} subhead={status(r)}
-            actions={<Button size="sm" variant="danger" onClick={() => void remotes!.disconnect(r.key)}><Unplug aria-hidden="true" />Disconnect</Button>} />
-        ))}
-
-        {remotes && (
-          <Card
-            title="Add a board"
-            icon={<Plus aria-hidden="true" />}
-            subhead="Scan: the main board looks for boards nearby over Bluetooth. Offline: set one up now and link it later."
-            actions={(
-              <ActionRow inline>
-                <Button size="sm" title="Add a board that is away: its view, profile and devices are made now and written once it is linked" onClick={() => {
-                  const own = ownId ?? project.project.boardId
-                  const { id } = addBoard(project.project, own)
-                  project.edit((p) => addBoard(p, own).project)
-                  onOpenBoard?.(id)
-                }}><Plus aria-hidden="true" />Offline</Button>
-                <Button size="sm" variant="primary" disabled={!connected || scanning || hasBle}
-                  title={hasBle ? 'The main board has one Bluetooth link: disconnect that board first' : !connected ? 'Connect the main board first' : 'Look for boards nearby'}
-                  onClick={() => void startScan()}>
-                  <Radar aria-hidden="true" />{scanning ? 'Scanning…' : 'Scan'}
-                </Button>
-              </ActionRow>
-            )}
-          >
-            {!connected && <ScreenNote>Scanning needs the main board connected. A UART link is set up in Interfaces.</ScreenNote>}
-            {connected && !hasBle && scanned !== undefined && scanned.length === 0 && !scanning && (
-              <ScreenNote>No runIT boards found nearby. Make sure the board is powered on and not connected to another client.</ScreenNote>
-            )}
-            {connected && !hasBle && scanned && scanned.map((dev) => (
-              <FormRow key={`${dev.addrType}:${dev.addr}`} label={dev.name} note={`${dev.addr} · ${dev.rssi} dBm`}>
-                <Button size="sm" variant="primary" onClick={() => { setScanning(false); remotes.connect({ kind: 'ble', link: { addr: dev.addr, addrType: dev.addrType, name: dev.name } }) }}>
-                  Connect
-                </Button>
-              </FormRow>
-            ))}
-          </Card>
-        )}
-      </CardStack>
+          ),
+          'add-board': () => (
+            <>
+              {!connected && <ScreenNote>Scanning needs the main board connected. A UART link is set up in Interfaces.</ScreenNote>}
+              {connected && !hasBle && scanned !== undefined && scanned.length === 0 && !scanning && (
+                <ScreenNote>No runIT boards found nearby. Make sure the board is powered on and not connected to another client.</ScreenNote>
+              )}
+              {connected && !hasBle && scanned && scanned.map((dev) => (
+                <FormRow key={`${dev.addrType}:${dev.addr}`} label={dev.name} note={`${dev.addr} · ${dev.rssi} dBm`}>
+                  <Button size="sm" variant="primary" onClick={() => { setScanning(false); remotes!.connect({ kind: 'ble', link: { addr: dev.addr, addrType: dev.addrType, name: dev.name } }) }}>
+                    Connect
+                  </Button>
+                </FormRow>
+              ))}
+            </>
+          ),
+        }}
+      />
     </PageShell>
   )
 }

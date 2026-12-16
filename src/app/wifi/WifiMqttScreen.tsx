@@ -13,7 +13,10 @@ import {
   storeRecord,
 } from '@backend'
 import type { RunitLink, ServiceCatalog } from '@backend'
-import { ActionRow, Badge, Button, Card, CardStack, errorText, FormGrid, FormRow, NumberField, PageShell, ScreenNote, Switch, TextField, ToggleChip, useErrorToast } from '@ui/components'
+import { ActionRow, Badge, Button, errorText, FormGrid, FormRow, NumberField, PageShell, ScreenNote, Switch, TextField, ToggleChip, useErrorToast } from '@ui/components'
+import { JsonLayoutRenderer } from '@ui/framework'
+import type { LayoutNode } from '@ui/framework'
+import workspaceSpec from '../ui-specs/workspace.json'
 import type { BadgeTone } from '@ui/components'
 import type { useLink } from '../connection/useLink'
 import type { ProjectWifi } from '../project/projectFile'
@@ -274,12 +277,11 @@ export function WifiMqttScreen({ link, catalog, connected, main, wifi = NO_WIFI,
 
   return (
     <PageShell>
-      <CardStack>
-        <Card
-          title="Board Wi-Fi"
-          icon={<Wifi aria-hidden="true" />}
-          subhead={connected
-            ? (
+      <JsonLayoutRenderer
+        nodes={workspaceSpec.screens.wifiMqtt as unknown as readonly LayoutNode[]}
+        slots={{
+          'wifi-subhead': () =>
+            connected ? (
               <span className="wifi-status-row">
                 <Badge tone={wifiTone(wifiStatus)}>{wifiStatus?.stateLabel ?? 'unknown'}</Badge>
                 {wifiStatus?.ip && <span className="wifi-mono">IP: {wifiStatus.ip}</span>}
@@ -287,9 +289,10 @@ export function WifiMqttScreen({ link, catalog, connected, main, wifi = NO_WIFI,
                 {wifiError && <Badge tone="danger" title={`Code ${wifiStatus?.lastError}`}>{wifiError.text}</Badge>}
                 {wifiError?.hint && <span>{wifiError.hint}</span>}
               </span>
-            )
-            : 'Connect to the board (e.g. via Bluetooth) to send it the Wi-Fi network.'}
-          actions={
+            ) : (
+              'Connect to the board (e.g. via Bluetooth) to send it the Wi-Fi network.'
+            ),
+          'wifi-actions': () => (
             <>
               <Button size="sm" disabled={!connected || isBusy} onClick={() => void wifiScan()} title="List the 2.4 GHz networks the board hears">
                 <ScanSearch aria-hidden="true" />Scan
@@ -298,159 +301,154 @@ export function WifiMqttScreen({ link, catalog, connected, main, wifi = NO_WIFI,
                 <RefreshCw aria-hidden="true" />Refresh
               </Button>
             </>
-          }
-          help="The network is kept in the project. Connect Wi-Fi sends it to the board (WIFI CONFIG) and starts joining it (WIFI CONNECT); the board keeps it joined, rejoining after a drop, until Disconnect."
-        >
-          <FormGrid>
-            <FormRow label="Network SSID">
-              <TextField
-                value={ssid}
-                placeholder="MyWiFiNetwork"
-                autoComplete="off"
-                onChange={(e) => onWifi({ ssid: e.target.value, password })}
-              />
-            </FormRow>
-            <FormRow label="Password">
-              <TextField
-                type="password"
-                value={password}
-                placeholder="Wi-Fi password (empty for open AP)"
-                autoComplete="off"
-                onChange={(e) => onWifi({ ssid, password: e.target.value })}
-              />
-            </FormRow>
-          </FormGrid>
-          {networks && (
-            networks.length === 0
-              ? <p className="wifi-scan-none">The board hears no network.</p>
-              : (
-                <ul className="wifi-scan-list" aria-label="Networks the board hears">
-                  {networks.map((net) => (
-                    <li key={net.ssid}>
-                      <ToggleChip
-                        selected={net.ssid === ssid}
-                        title={`${net.ssid} · ${net.rssi} dBm (${signalText(net.rssi)}) · ${net.secured ? 'password' : 'open'}`}
-                        onClick={() => onWifi({ ssid: net.ssid, password: net.ssid === ssid ? password : '' })}
-                      >
-                        {net.secured && <Lock aria-hidden="true" className="wifi-scan-lock" />}
-                        <span className="wifi-scan-ssid">{net.ssid}</span>
-                        <span className={`wifi-scan-signal wifi-scan-${signalText(net.rssi)}`}>{net.rssi} dBm</span>
-                      </ToggleChip>
-                    </li>
-                  ))}
-                </ul>
-              )
-          )}
-          <ActionRow>
-            <Button variant="primary" size="sm" disabled={!connected || isBusy || !ssid.trim()} onClick={() => void wifiConnect()}>
-              <Wifi aria-hidden="true" />Connect Wi-Fi
-            </Button>
-            <Button size="sm" disabled={!connected || isBusy} onClick={() => void wifiDisconnect()}>
-              <Unplug aria-hidden="true" />Disconnect
-            </Button>
-            <Button size="sm" disabled={!connected || isBusy || !ssid.trim()} onClick={() => void wifiSaveBoot()} title="Store Wi-Fi credentials in the board's boot record so it reconnects after restart">
-              <Save aria-hidden="true" />Save for boot
-            </Button>
-          </ActionRow>
-        </Card>
-
-        <Card
-          title="MQTT broker"
-          icon={<Radio aria-hidden="true" />}
-          subhead={connected
-            ? (
+          ),
+          'wifi-body': () => (
+            <>
+              <FormGrid>
+                <FormRow label="Network SSID">
+                  <TextField
+                    value={ssid}
+                    placeholder="MyWiFiNetwork"
+                    autoComplete="off"
+                    onChange={(e) => onWifi({ ssid: e.target.value, password })}
+                  />
+                </FormRow>
+                <FormRow label="Password">
+                  <TextField
+                    type="password"
+                    value={password}
+                    placeholder="Wi-Fi password (empty for open AP)"
+                    autoComplete="off"
+                    onChange={(e) => onWifi({ ssid, password: e.target.value })}
+                  />
+                </FormRow>
+              </FormGrid>
+              {networks && (
+                networks.length === 0
+                  ? <p className="wifi-scan-none">The board hears no network.</p>
+                  : (
+                    <ul className="wifi-scan-list" aria-label="Networks the board hears">
+                      {networks.map((net) => (
+                        <li key={net.ssid}>
+                          <ToggleChip
+                            selected={net.ssid === ssid}
+                            title={`${net.ssid} · ${net.rssi} dBm (${signalText(net.rssi)}) · ${net.secured ? 'password' : 'open'}`}
+                            onClick={() => onWifi({ ssid: net.ssid, password: net.ssid === ssid ? password : '' })}
+                          >
+                            {net.secured && <Lock aria-hidden="true" className="wifi-scan-lock" />}
+                            <span className="wifi-scan-ssid">{net.ssid}</span>
+                            <span className={`wifi-scan-signal wifi-scan-${signalText(net.rssi)}`}>{net.rssi} dBm</span>
+                          </ToggleChip>
+                        </li>
+                      ))}
+                    </ul>
+                  )
+              )}
+              <ActionRow>
+                <Button variant="primary" size="sm" disabled={!connected || isBusy || !ssid.trim()} onClick={() => void wifiConnect()}>
+                  <Wifi aria-hidden="true" />Connect Wi-Fi
+                </Button>
+                <Button size="sm" disabled={!connected || isBusy} onClick={() => void wifiDisconnect()}>
+                  <Unplug aria-hidden="true" />Disconnect
+                </Button>
+                <Button size="sm" disabled={!connected || isBusy || !ssid.trim()} onClick={() => void wifiSaveBoot()} title="Store Wi-Fi credentials in the board's boot record so it reconnects after restart">
+                  <Save aria-hidden="true" />Save for boot
+                </Button>
+              </ActionRow>
+            </>
+          ),
+          'broker-subhead': () =>
+            connected ? (
               <span className="wifi-status-row">
                 <Badge tone={mqttBadge(mqttStatus).tone}>{mqttBadge(mqttStatus).text}</Badge>
                 {mqttStatus?.brokerHost && <span className="wifi-mono">{mqttStatus.brokerHost}:{mqttStatus.brokerPort}</span>}
                 {mqttStatus?.clientId && <span>Client: {mqttStatus.clientId}</span>}
                 {mqttStatus?.sessionTopic && <span className="wifi-mono">{mqttStatus.sessionTopic}</span>}
               </span>
-            )
-            : 'The broker is kept in the project: the app and the board use it. Connect to the board to send it.'}
-          actions={
+            ) : (
+              'The broker is kept in the project: the app and the board use it. Connect to the board to send it.'
+            ),
+          'broker-actions': () => (
             <Switch
               label={mqttEnabled ? 'Enabled' : 'Disabled'}
               checked={mqttEnabled}
               disabled={!connected || isBusy || (!mqttEnabled && !broker.host.trim())}
               onChange={(on) => void boardMqttEnable(on)}
             />
-          }
-          help="The broker and its login are kept in the project. The board's MQTT client is off until enabled here (or by its boot record): then it connects to the broker whenever Wi-Fi is up, its client id the board's name, its topics made of its Bluetooth address. Apply sends a changed broker; Save for boot stores it with the switch's state."
-        >
-          <FormGrid>
-            <FormRow label="Broker host">
-              <TextField
-                value={broker.host}
-                placeholder="192.168.1.10"
-                disabled={appBrokerLocked}
-                onChange={(e) => setBroker({ host: e.target.value })}
-              />
-            </FormRow>
-            <FormRow label="Broker port">
-              <NumberField
-                value={broker.port}
-                min={1}
-                max={65535}
-                integer
-                disabled={appBrokerLocked}
-                onCommit={(port) => setBroker({ port })}
-              />
-            </FormRow>
-            {!mqtt.hasTcp && (
-              <FormRow label="Broker WebSocket URL" hint="Browser mode requires an MQTT WebSocket listener (e.g. Mosquitto protocol websockets on port 9001).">
-                <TextField
-                  value={broker.wsUrl}
-                  placeholder="ws://localhost:9001"
-                  disabled={appBrokerLocked}
-                  onChange={(e) => setBroker({ wsUrl: e.target.value })}
-                />
-              </FormRow>
-            )}
-            <FormRow label="User name" hint="Empty: the broker lets anyone in.">
-              <TextField
-                value={broker.username}
-                placeholder="none"
-                autoComplete="off"
-                disabled={appBrokerLocked}
-                onChange={(e) => setBroker({ username: e.target.value })}
-              />
-            </FormRow>
-            <FormRow label="Password">
-              <TextField
-                type="password"
-                value={broker.password}
-                placeholder="none"
-                autoComplete="off"
-                disabled={appBrokerLocked || !broker.username}
-                onChange={(e) => setBroker({ password: e.target.value })}
-              />
-            </FormRow>
-            <FormRow label="Keep-Alive (s)">
-              <NumberField
-                value={keepAlive}
-                min={5}
-                max={3600}
-                integer
-                disabled={!connected || isBusy}
-                onCommit={setKeepAlive}
-              />
-            </FormRow>
-          </FormGrid>
+          ),
+          'broker-body': () => (
+            <>
+              <FormGrid>
+                <FormRow label="Broker host">
+                  <TextField
+                    value={broker.host}
+                    placeholder="192.168.1.10"
+                    disabled={appBrokerLocked}
+                    onChange={(e) => setBroker({ host: e.target.value })}
+                  />
+                </FormRow>
+                <FormRow label="Broker port">
+                  <NumberField
+                    value={broker.port}
+                    min={1}
+                    max={65535}
+                    integer
+                    disabled={appBrokerLocked}
+                    onCommit={(port) => setBroker({ port })}
+                  />
+                </FormRow>
+                {!mqtt.hasTcp && (
+                  <FormRow label="Broker WebSocket URL" hint="Browser mode requires an MQTT WebSocket listener (e.g. Mosquitto protocol websockets on port 9001).">
+                    <TextField
+                      value={broker.wsUrl}
+                      placeholder="ws://localhost:9001"
+                      disabled={appBrokerLocked}
+                      onChange={(e) => setBroker({ wsUrl: e.target.value })}
+                    />
+                  </FormRow>
+                )}
+                <FormRow label="User name" hint="Empty: the broker lets anyone in.">
+                  <TextField
+                    value={broker.username}
+                    placeholder="none"
+                    autoComplete="off"
+                    disabled={appBrokerLocked}
+                    onChange={(e) => setBroker({ username: e.target.value })}
+                  />
+                </FormRow>
+                <FormRow label="Password">
+                  <TextField
+                    type="password"
+                    value={broker.password}
+                    placeholder="none"
+                    autoComplete="off"
+                    disabled={appBrokerLocked || !broker.username}
+                    onChange={(e) => setBroker({ password: e.target.value })}
+                  />
+                </FormRow>
+                <FormRow label="Keep-Alive (s)">
+                  <NumberField
+                    value={keepAlive}
+                    min={5}
+                    max={3600}
+                    integer
+                    disabled={!connected || isBusy}
+                    onCommit={setKeepAlive}
+                  />
+                </FormRow>
+              </FormGrid>
 
-          <ActionRow>
-            <Button variant="primary" size="sm" disabled={!connected || isBusy || !broker.host.trim()} onClick={() => void boardMqttApply()} title="Send the broker and its login to the board">
-              <Radio aria-hidden="true" />Apply
-            </Button>
-            <Button size="sm" disabled={!connected || isBusy || !broker.host.trim()} onClick={() => void boardMqttSaveBoot()} title="Store the MQTT broker in the board's boot record, enabled or not as the switch says">
-              <Save aria-hidden="true" />Save for boot
-            </Button>
-          </ActionRow>
-        </Card>
-
-        <Card
-          title="App MQTT session"
-          icon={<Plug aria-hidden="true" />}
-          subhead={
+              <ActionRow>
+                <Button variant="primary" size="sm" disabled={!connected || isBusy || !broker.host.trim()} onClick={() => void boardMqttApply()} title="Send the broker and its login to the board">
+                  <Radio aria-hidden="true" />Apply
+                </Button>
+                <Button size="sm" disabled={!connected || isBusy || !broker.host.trim()} onClick={() => void boardMqttSaveBoot()} title="Store the MQTT broker in the board's boot record, enabled or not as the switch says">
+                  <Save aria-hidden="true" />Save for boot
+                </Button>
+              </ActionRow>
+            </>
+          ),
+          'session-subhead': () => (
             <span className="wifi-status-row">
               <Badge tone={appBrokerConnected ? 'success' : appBrokerConnecting ? 'warning' : 'neutral'}>
                 {appBrokerConnected ? 'broker connected' : appBrokerConnecting ? 'connecting…' : 'broker offline'}
@@ -458,40 +456,41 @@ export function WifiMqttScreen({ link, catalog, connected, main, wifi = NO_WIFI,
               {mqtt.status.label && <span className="wifi-mono">{mqtt.status.label}</span>}
               {main.transport === 'mqtt' && main.state === 'connected' && <Badge tone="success">session active</Badge>}
             </span>
-          }
-          help="Connects this app to the project's broker and opens a full runIT session with the main board on a topic of its own: runit/session/{mac}/{session id}, the session id random for each connection."
-        >
-          <div className="wifi-topics-preview">
-            <span className="wifi-topic-item"><strong>Board:</strong> {mqtt.settings.name}</span>
-            <span className="wifi-topic-item"><strong>Sessions:</strong> <code>{mac ? mqttSessionFilter(mac) : 'the board\'s address is not known yet'}</code></span>
-          </div>
+          ),
+          'session-body': () => (
+            <>
+              <div className="wifi-topics-preview">
+                <span className="wifi-topic-item"><strong>Board:</strong> {mqtt.settings.name}</span>
+                <span className="wifi-topic-item"><strong>Sessions:</strong> <code>{mac ? mqttSessionFilter(mac) : 'the board\'s address is not known yet'}</code></span>
+              </div>
 
-          {mqtt.status.error && !appBrokerConnected && <ScreenNote>{mqtt.status.error}</ScreenNote>}
+              {mqtt.status.error && !appBrokerConnected && <ScreenNote>{mqtt.status.error}</ScreenNote>}
 
-          <ActionRow>
-            {appBrokerConnected ? (
-              <Button size="sm" disabled={isBusy} onClick={() => void mqtt.disconnectBroker()}>
-                <Unplug aria-hidden="true" />Disconnect broker
-              </Button>
-            ) : (
-              <Button size="sm" disabled={isBusy || appBrokerConnecting} onClick={() => void appConnectBroker()}>
-                <Plug aria-hidden="true" />{appBrokerConnecting ? 'Connecting…' : 'Connect broker'}
-              </Button>
-            )}
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={isBusy || !mac}
-              onClick={() => void appConnectSession()}
-              title={mac ? `Switch connection to MQTT and open a session on ${mqttSessionFilter(mac)}` : "The board's address is not known: connect it once over Bluetooth, or enter it in the connection panel"}
-            >
-              <Radio aria-hidden="true" />Connect session over MQTT
-            </Button>
-          </ActionRow>
-        </Card>
-
-        {(busy || note) && <ScreenNote>{busy ?? note}</ScreenNote>}
-      </CardStack>
+              <ActionRow>
+                {appBrokerConnected ? (
+                  <Button size="sm" disabled={isBusy} onClick={() => void mqtt.disconnectBroker()}>
+                    <Unplug aria-hidden="true" />Disconnect broker
+                  </Button>
+                ) : (
+                  <Button size="sm" disabled={isBusy || appBrokerConnecting} onClick={() => void appConnectBroker()}>
+                    <Plug aria-hidden="true" />{appBrokerConnecting ? 'Connecting…' : 'Connect broker'}
+                  </Button>
+                )}
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={isBusy || !mac}
+                  onClick={() => void appConnectSession()}
+                  title={mac ? `Switch connection to MQTT and open a session on ${mqttSessionFilter(mac)}` : "The board's address is not known: connect it once over Bluetooth, or enter it in the connection panel"}
+                >
+                  <Radio aria-hidden="true" />Connect session over MQTT
+                </Button>
+              </ActionRow>
+            </>
+          ),
+          'status-note': () => ((busy || note) ? <ScreenNote>{busy ?? note}</ScreenNote> : null),
+        }}
+      />
     </PageShell>
   )
 }

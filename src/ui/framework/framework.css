@@ -1,0 +1,89 @@
+/*
+ * Shared layout & field alignment styles for the JSON-driven UI framework (`src/ui/framework/`).
+ * Uses only tokens from `src/ui/styles/theme.css` so dark and light themes stay consistent.
+ */
+
+/* Multi-chip bitmask row: aligns cleanly to the standard field height and wraps gracefully. */
+.fields-bits {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--field-height, 32px);
+}
+
+/* Numeric array row: uniform compact cells that wrap cleanly inside FormGrid columns. */
+.fields-array {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.fields-array > .number-field {
+  flex: 1 1 90px;
+  min-width: 80px;
+  max-width: 140px;
+}
+
+/* Paired device + pin reference control: equal halves, full row width. */
+.fields-pinref {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+@media (max-width: 600px) {
+  .fields-pinref {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Preset + custom numeric input row. */
+.fields-preset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.fields-preset > * {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+/* Hex bytes input: monospace font for aligned hex pairs. */
+.fields-bytes {
+  font-family: var(--font-mono);
+  letter-spacing: 0.02em;
+}
+
+/* Read-only key-value text inside FormRow: aligned vertically with adjacent input controls. */
+.ui-kv-value {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: var(--field-height, 32px);
+  color: var(--active);
+  font-size: var(--text-md);
+  line-height: 1.35;
+  min-width: 0;
+  word-break: break-word;
+}
+
+/* Declarative multi-column layout grid for JsonLayoutRenderer. */
+.ui-layout-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--layout-cols, 2), minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 760px) {
+  .ui-layout-grid {
+    grid-template-columns: 1fr;
+  }
+}

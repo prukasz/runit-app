@@ -2,7 +2,10 @@ import { useState } from 'react'
 import { Cable, CircuitBoard, LifeBuoy, Plug, PlugZap, Radar, Unplug } from 'lucide-react'
 import { bundledEnums, DEFAULT_WIRE } from '@backend'
 import type { BridgeWire, FieldValues, RunitLink } from '@backend'
-import { ActionRow, Badge, Button, Card, CardStack, ChoiceField, DisclosureSection, EditableField, FormGrid, FormRow, NumberField, PageShell, SegmentedSwitch, Switch, errorText, useErrorToast } from '@ui/components'
+import { ActionRow, Badge, Button, Card, ChoiceField, DisclosureSection, EditableField, FormGrid, FormRow, NumberField, PageShell, SegmentedSwitch, Switch, errorText, useErrorToast } from '@ui/components'
+import { JsonLayoutRenderer } from '@ui/framework'
+import type { LayoutNode } from '@ui/framework'
+import workspaceSpec from '../ui-specs/workspace.json'
 import type { Choice } from '@ui/components'
 import type { DevicesState } from '../devices/useDevices'
 import type { BoardProfileState } from '../devices/useBoardProfile'
@@ -475,6 +478,7 @@ function ShadowedInterfacesCard({ list, props }: { list: readonly Controller[]; 
 
 export function InterfacesScreen(props: Props) {
   const list = controllers(props.devices.catalog, props.kind, props.devices.board.platform)
+  const nodes = workspaceSpec.screens.interfaces[props.kind] as unknown as readonly LayoutNode[]
 
   if (props.kind === 'uart') {
     const ports = list.flatMap((c) => {
@@ -483,11 +487,14 @@ export function InterfacesScreen(props: Props) {
     })
     return (
       <PageShell>
-        <CardStack>
-          <ShadowedInterfacesCard list={list} props={props} />
-          {list.map((c) => <UartCard key={c.port} controller={c} props={props} />)}
-          <UartTester ports={ports} props={props} />
-        </CardStack>
+        <JsonLayoutRenderer
+          nodes={nodes}
+          slots={{
+            shadowed: () => <ShadowedInterfacesCard list={list} props={props} />,
+            controllers: () => <>{list.map((c) => <UartCard key={c.port} controller={c} props={props} />)}</>,
+            tester: () => <UartTester ports={ports} props={props} />,
+          }}
+        />
       </PageShell>
     )
   }
@@ -495,10 +502,13 @@ export function InterfacesScreen(props: Props) {
   if (props.kind === 'spi') {
     return (
       <PageShell>
-        <CardStack>
-          <ShadowedInterfacesCard list={list} props={props} />
-          {list.map((c) => <SpiBusCard key={c.port} controller={c} props={props} />)}
-        </CardStack>
+        <JsonLayoutRenderer
+          nodes={nodes}
+          slots={{
+            shadowed: () => <ShadowedInterfacesCard list={list} props={props} />,
+            controllers: () => <>{list.map((c) => <SpiBusCard key={c.port} controller={c} props={props} />)}</>,
+          }}
+        />
       </PageShell>
     )
   }
@@ -509,11 +519,14 @@ export function InterfacesScreen(props: Props) {
   })
   return (
     <PageShell>
-      <CardStack>
-        <ShadowedInterfacesCard list={list} props={props} />
-        {list.map((c) => <I2cBusCard key={c.port} controller={c} props={props} />)}
-        <I2cTester buses={on} props={props} />
-      </CardStack>
+      <JsonLayoutRenderer
+        nodes={nodes}
+        slots={{
+          shadowed: () => <ShadowedInterfacesCard list={list} props={props} />,
+          controllers: () => <>{list.map((c) => <I2cBusCard key={c.port} controller={c} props={props} />)}</>,
+          tester: () => <I2cTester buses={on} props={props} />,
+        }}
+      />
     </PageShell>
   )
 }

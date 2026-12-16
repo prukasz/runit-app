@@ -1,7 +1,10 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { FolderOpen, Lock, LockOpen, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { ActionRow, Button, Card, CardStack, ChoiceField, EditableField, FormRow, PageShell } from '@ui/components'
+import { ActionRow, Button, Card, ChoiceField, EditableField, FormRow, PageShell } from '@ui/components'
+import { JsonLayoutRenderer } from '@ui/framework'
+import type { LayoutNode } from '@ui/framework'
+import workspaceSpec from '../ui-specs/workspace.json'
 import type { BoardProfileState } from './useBoardProfile'
 import { useAppPrefs } from '../appSettings/AppPrefs'
 
@@ -30,55 +33,60 @@ export function BoardProfileScreen({ profile, notice }: { profile: BoardProfileS
 
   return (
     <PageShell>
-      <CardStack>
-        {notice}
-        <Card
-          title={renaming
-            ? <EditableField className="devices-title" value={draft ?? profile.project.name} maxLength={48} aria-label="Profile name" autoFocus {...tagOf(profile.chipOf(profile.project))}
-                error={draft !== undefined} {...(draft !== undefined ? { title: draft.trim() ? `Another profile is named ${draft.trim()}` : 'A profile needs a name' } : {})}
-                onChange={(name) => setDraft(profile.rename(name) ? undefined : name)}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur() }}
-                onBlur={() => { setDraft(undefined); setRenaming(false) }} />
-            : <ChoiceField<string> className="devices-title" aria-label="Profile" showGroup={false} value={current.id} choices={choices} onChange={(id) => id && profile.select(id)} />}
-          help="The board's devices, power rails and boot commands. A locked profile takes no change; a built-in one stays as it ships: unlocking it makes a copy to change (App settings: Edit built-in profiles changes it in place, Restore takes it back). Changes are kept at once. On connect the board's profile is chosen here; the toolbar's Write puts the chosen one on the board and restarts it."
-          actions={(
-            <ActionRow inline>
-              <Button size="sm" disabled={locked} title={locked ? 'Unlock the profile to rename it' : 'Rename this profile'} onClick={() => setRenaming(true)}>
-                <Pencil aria-hidden="true" />Rename
-              </Button>
-              <Button size="sm" aria-pressed={locked} title={current.bundled && !builtInEdits ? 'Unlock: a copy of this built-in profile to change (App settings: Edit built-in profiles changes it in place)' : locked ? 'Unlock to change this profile' : 'Lock this profile against changes'} onClick={() => profile.setLocked(!locked)}>
-                {locked ? <Lock aria-hidden="true" /> : <LockOpen aria-hidden="true" />}{locked ? 'Locked' : 'Unlocked'}
-              </Button>
-            </ActionRow>
-          )}
-        >
-          <ActionRow>
-            <Button size="sm" aria-pressed={from !== undefined} title="A new profile, made from one of the profiles" onClick={() => setFrom(from === undefined ? current.id : undefined)}>
-              <Plus aria-hidden="true" />New profile
-            </Button>
-            <Button size="sm" title="Open a board profile file" onClick={profile.open}>
-              <FolderOpen aria-hidden="true" />Open…
-            </Button>
-            {current.bundled
-              ? <Button size="sm" disabled={locked || !profile.changed} title={!profile.changed ? 'The profile is as it ships' : locked ? 'Unlock it first' : 'Take back the changes: the profile as it ships'} onClick={profile.remove}>
-                  <RotateCcw aria-hidden="true" />Restore
+      <JsonLayoutRenderer
+        nodes={workspaceSpec.screens.boardProfile as unknown as readonly LayoutNode[]}
+        slots={{
+          notice: () => notice ?? null,
+          'profile-card': () => (
+            <Card
+              title={renaming
+                ? <EditableField className="devices-title" value={draft ?? profile.project.name} maxLength={48} aria-label="Profile name" autoFocus {...tagOf(profile.chipOf(profile.project))}
+                    error={draft !== undefined} {...(draft !== undefined ? { title: draft.trim() ? `Another profile is named ${draft.trim()}` : 'A profile needs a name' } : {})}
+                    onChange={(name) => setDraft(profile.rename(name) ? undefined : name)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur() }}
+                    onBlur={() => { setDraft(undefined); setRenaming(false) }} />
+                : <ChoiceField<string> className="devices-title" aria-label="Profile" showGroup={false} value={current.id} choices={choices} onChange={(id) => id && profile.select(id)} />}
+              help="The board's devices, power rails and boot commands. A locked profile takes no change; a built-in one stays as it ships: unlocking it makes a copy to change (App settings: Edit built-in profiles changes it in place, Restore takes it back). Changes are kept at once. On connect the board's profile is chosen here; the toolbar's Write puts the chosen one on the board and restarts it."
+              actions={(
+                <ActionRow inline>
+                  <Button size="sm" disabled={locked} title={locked ? 'Unlock the profile to rename it' : 'Rename this profile'} onClick={() => setRenaming(true)}>
+                    <Pencil aria-hidden="true" />Rename
+                  </Button>
+                  <Button size="sm" aria-pressed={locked} title={current.bundled && !builtInEdits ? 'Unlock: a copy of this built-in profile to change (App settings: Edit built-in profiles changes it in place)' : locked ? 'Unlock to change this profile' : 'Lock this profile against changes'} onClick={() => profile.setLocked(!locked)}>
+                    {locked ? <Lock aria-hidden="true" /> : <LockOpen aria-hidden="true" />}{locked ? 'Locked' : 'Unlocked'}
+                  </Button>
+                </ActionRow>
+              )}
+            >
+              <ActionRow>
+                <Button size="sm" aria-pressed={from !== undefined} title="A new profile, made from one of the profiles" onClick={() => setFrom(from === undefined ? current.id : undefined)}>
+                  <Plus aria-hidden="true" />New profile
                 </Button>
-              : <Button size="sm" disabled={locked} title={locked ? 'Unlock it first' : 'Delete this profile'} onClick={profile.remove}>
-                  <Trash2 aria-hidden="true" />Delete
-                </Button>}
-          </ActionRow>
-          {from !== undefined && (
-            <FormRow label="New profile from">
-              <ActionRow inline>
-                <ChoiceField<string> aria-label="New profile from" value={from} showGroup={false} onChange={(id) => id && setFrom(id)}
-                  choices={choices} />
-                <Button size="sm" variant="primary" onClick={() => { profile.create(from); setFrom(undefined) }}>Create</Button>
-                <Button size="sm" onClick={() => setFrom(undefined)}>Cancel</Button>
+                <Button size="sm" title="Open a board profile file" onClick={profile.open}>
+                  <FolderOpen aria-hidden="true" />Open…
+                </Button>
+                {current.bundled
+                  ? <Button size="sm" disabled={locked || !profile.changed} title={!profile.changed ? 'The profile is as it ships' : locked ? 'Unlock it first' : 'Take back the changes: the profile as it ships'} onClick={profile.remove}>
+                      <RotateCcw aria-hidden="true" />Restore
+                    </Button>
+                  : <Button size="sm" disabled={locked} title={locked ? 'Unlock it first' : 'Delete this profile'} onClick={profile.remove}>
+                      <Trash2 aria-hidden="true" />Delete
+                    </Button>}
               </ActionRow>
-            </FormRow>
-          )}
-        </Card>
-      </CardStack>
+              {from !== undefined && (
+                <FormRow label="New profile from">
+                  <ActionRow inline>
+                    <ChoiceField<string> aria-label="New profile from" value={from} showGroup={false} onChange={(id) => id && setFrom(id)}
+                      choices={choices} />
+                    <Button size="sm" variant="primary" onClick={() => { profile.create(from); setFrom(undefined) }}>Create</Button>
+                    <Button size="sm" onClick={() => setFrom(undefined)}>Cancel</Button>
+                  </ActionRow>
+                </FormRow>
+              )}
+            </Card>
+          ),
+        }}
+      />
     </PageShell>
   )
 }

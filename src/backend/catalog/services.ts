@@ -139,11 +139,22 @@ export interface DeviceControllerSpec {
   readonly portField: string
 }
 
+/** Optional declarative UI hints from a descriptor's `"ui"` section. */
+export interface CatalogUiMeta {
+  readonly tab?: string
+  readonly hidden?: boolean
+  readonly icon?: string
+  readonly order?: number
+  readonly layout?: readonly Record<string, unknown>[]
+}
+
 export interface CatalogEntry {
   readonly kind: EntryKind
   readonly id: string
   readonly label: string
   readonly description?: string
+  /** Optional declarative UI placement/icon/layout metadata from the descriptor. */
+  readonly ui?: CatalogUiMeta
   /** The descriptor's own `category` (`io`, `motor`, `power`, `display`, `bus`, `sensor`, `virtual`). */
   readonly category?: string
   /** MCU platform this device belongs to (e.g. `'esp32s3'`); absent for platform-independent external/virtual devices. */
@@ -392,6 +403,17 @@ export class ServiceCatalog {
       commands,
       byOp,
       events: arr(json.events).flatMap((e) => this.event(e, problem)),
+      ...(obj(json.ui)
+        ? {
+            ui: {
+              ...(str(obj(json.ui)!.tab) ? { tab: str(obj(json.ui)!.tab) } : {}),
+              ...(obj(json.ui)!.hidden === true ? { hidden: true } : {}),
+              ...(str(obj(json.ui)!.icon) ? { icon: str(obj(json.ui)!.icon) } : {}),
+              ...(num(obj(json.ui)!.order) !== undefined ? { order: num(obj(json.ui)!.order) } : {}),
+              ...(Array.isArray(obj(json.ui)!.layout) ? { layout: obj(json.ui)!.layout as readonly Record<string, unknown>[] } : {}),
+            },
+          }
+        : {}),
       ...(serviceRecord !== undefined ? { recordId: serviceRecord } : {}),
       source: file.source,
     }

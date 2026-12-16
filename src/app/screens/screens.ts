@@ -1,4 +1,5 @@
 import { bundledEnums, bundledEnumValue, bundledLimit, firmwareConst, getFirmware, requestFrame, serviceCall } from '@backend'
+import widgetsSpec from '../ui-specs/widgets.json'
 import type { FieldValues, ServiceCatalog } from '@backend'
 import type { DeviceInfo, Section } from '../devices/devices'
 import { readBindings, readTextTemplate } from './screenBindings'
@@ -62,17 +63,12 @@ export interface ScreenObject {
 /** A property of an object's look: a colour or the font. */
 export type LookProp = 'textColor' | 'bgColor' | 'borderColor' | 'indicatorColor' | 'font'
 
-/** The look's properties: each one's `SYS_SCREEN_PROP_<prop>` and the kinds that have it (`k_props` of sys_screen.c). */
-export const LOOK: Readonly<Record<LookProp, { readonly prop: string; readonly kinds: readonly ScreenKind[] }>> = {
-  textColor: { prop: 'TEXT_COLOR', kinds: ['screen', 'container', 'label'] },
-  bgColor: { prop: 'BG_COLOR', kinds: ['screen', 'container', 'label', 'bar', 'arc', 'chart'] },
-  borderColor: { prop: 'BORDER_COLOR', kinds: ['container', 'chart'] },
-  indicatorColor: { prop: 'INDICATOR_COLOR', kinds: ['bar', 'arc', 'led', 'chart'] },
-  font: { prop: 'FONT', kinds: ['screen', 'container', 'label'] },
-}
+/** The look's properties: each one's `SYS_SCREEN_PROP_<prop>` and the kinds that have it (`ui-specs/widgets.json`). */
+export const LOOK: Readonly<Record<LookProp, { readonly prop: string; readonly kinds: readonly ScreenKind[] }>> =
+  widgetsSpec.look as unknown as Readonly<Record<LookProp, { readonly prop: string; readonly kinds: readonly ScreenKind[] }>>
 
-/** A container's shape: each property's `SYS_SCREEN_PROP_<prop>`. */
-export const SHAPE = { radius: 'RADIUS', borderWidth: 'BORDER_WIDTH' } as const
+/** A container's shape: each property's `SYS_SCREEN_PROP_<prop>` (`ui-specs/widgets.json`). */
+export const SHAPE = widgetsSpec.shape as { readonly radius: 'RADIUS'; readonly borderWidth: 'BORDER_WIDTH' }
 export type ShapeProp = keyof typeof SHAPE
 /** A radius that rounds the corners fully (`SYS_SCREEN_RADIUS_ROUND`, from `firmware.json`): a circle when the width and the height are equal. */
 export const RADIUS_ROUND = firmwareConst('SYS_SCREEN_RADIUS_ROUND')
@@ -124,11 +120,11 @@ export const screenLimits = () => ({
   levels: SCREEN_LEVELS,
 })
 
-/** The most levels of widgets in a screen, the app's (the board takes any). */
-const SCREEN_LEVELS = 5
+/** The most levels of widgets in a screen, the app's (`ui-specs/widgets.json`). */
+const SCREEN_LEVELS = widgetsSpec.maxLevels
 
-/** A range until it is set (`SYS_SCREEN_PROP_RANGE`): a bar's, an arc's, a chart's. */
-export const DEFAULT_RANGE = { min: 0, max: 100 } as const
+/** A range until it is set (`SYS_SCREEN_PROP_RANGE`, from `ui-specs/widgets.json`): a bar's, an arc's, a chart's. */
+export const DEFAULT_RANGE = widgetsSpec.defaultRange
 /** A LED's brightness (`SYS_SCREEN_PROP_VALUE`: 0 .. 255; LVGL's dimmest `LV_LED_BRIGHT_MIN` from `firmware.json` is its "off"). */
 export const LED_BRIGHT = { min: 0, max: 255, dimmest: getFirmware().lvgl.led_bright_min } as const
 
@@ -143,9 +139,8 @@ export const CHART_POINTS = getFirmware().lvgl.chart_point_cnt_def
 export const CHART_POINTS_MAX = 0xffff
 
 /**
- * What the app knows of each widget type, one row a type: what a new one starts with, its own size (its LVGL class's
- * `width_def`, `height_def`; no `w`: its parent's width, no row: a label's text), what the toolbar says of it, and which
- * of the value (the app sets it), the range and the points it has (`k_props` of sys_screen.c).
+ * What the app knows of each widget type, loaded from `ui-specs/widgets.json`: what a new one starts with, its own size
+ * (its LVGL class's `width_def`, `height_def`), what the toolbar says of it, and which of value/range/points it has.
  */
 export const WIDGETS: Readonly<Record<WidgetKind, {
   readonly start: Partial<ScreenObject>
@@ -154,16 +149,14 @@ export const WIDGETS: Readonly<Record<WidgetKind, {
   readonly value?: boolean
   readonly range?: boolean
   readonly points?: boolean
-}>> = {
-  label: { start: { text: 'Label' }, help: 'a text' },
-  // The board's own bar is 260 x 13, wider than a small panel.
-  bar: { start: { w: 160, h: 16, value: 50 }, size: { w: 260, h: 13 }, help: 'a value in its range as a filled bar', value: true, range: true },
-  arc: { start: { w: 100, h: 100, value: 50 }, size: { w: 130, h: 130 }, help: 'a value in its range as a filled arc, a gauge', value: true, range: true },
-  led: { start: { value: LED_BRIGHT.max }, size: { w: 26, h: 26 }, help: 'a light of a colour and a brightness', value: true },
-  // A chart's points come from the program (each VALUE the next one): the design sets its range and its points.
-  chart: { start: { w: 200, h: 120 }, size: { h: 260 }, help: 'the last values of the program as a line', range: true, points: true },
-  container: { start: { w: 120, h: 80 }, size: { w: 130, h: 130 }, help: 'a box that holds other widgets' },
-}
+}>> = widgetsSpec.widgets as unknown as Readonly<Record<WidgetKind, {
+  readonly start: Partial<ScreenObject>
+  readonly size?: { readonly w?: number; readonly h: number }
+  readonly help: string
+  readonly value?: boolean
+  readonly range?: boolean
+  readonly points?: boolean
+}>>
 
 /** Data type of a palette drag: the widget kind it puts on the screen. */
 export const WIDGET_DRAG_TYPE = 'application/x-runit-widget'

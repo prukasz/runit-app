@@ -2,6 +2,8 @@ import { ArrowDown, ArrowLeftRight, ArrowUp, Bluetooth, BluetoothConnected, Blue
 import { bundledServiceCatalog, mqttMac, RunitLink } from '@backend'
 import type { LinkState } from '@backend'
 import { ErrorToastProvider, HelpOverlay, MenuOption, OptionMenu, PanelHeader, SegmentedSwitch, ToggleChip, useErrorToast } from '@ui/components'
+import { resolveIcon } from '@ui/framework'
+import workspaceSpec from './ui-specs/workspace.json'
 import { usePersistedChoice, usePersistedFlag } from '@ui/hooks/useStorage'
 import { DetailsPanel, ExplorerPanel, MainScreen, PanelToggle, ResizeHandle, WorkspaceShell } from '@ui/layout/WorkspaceLayout'
 import { barWidth } from '@ui/layout/panelWidth'
@@ -98,15 +100,13 @@ import type { MainProgram, ScreenSource } from './screens/screenBindings'
 import { MainTwin, withMain } from './screens/mainTwin'
 import type { TwinRequest } from './useVm'
 
-/** The screens, as tabs along the top of the left panel (the Console's on the right). */
-const VIEWS = [
-  { name: 'Project', icon: FolderOpen, title: 'Project' },
-  { name: 'Devices', icon: Cpu, title: 'Devices' },
-  { name: 'Code', icon: Code2, title: 'Code' },
-  { name: 'Screens', icon: MonitorSmartphone, title: 'Screens' },
-  { name: 'Console', icon: ScrollText, title: 'Console' },
-] as const
-type ViewName = (typeof VIEWS)[number]['name']
+/** The screens, as tabs along the top of the left panel (the Console's on the right), loaded from `ui-specs/workspace.json`. */
+type ViewName = 'Project' | 'Devices' | 'Code' | 'Screens' | 'Console'
+const VIEWS = workspaceSpec.views.map((v) => ({
+  name: v.name as ViewName,
+  icon: resolveIcon(v.icon),
+  title: v.title,
+}))
 
 /**
  * Code has two screens, switched by the first button of the action bar: the details (lists and forms) and the canvas (a drawing

@@ -1,0 +1,75 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "runIT: run app",
+      "detail": "Sync descriptors and start the runIT desktop app (Vite + Electron)",
+      "type": "process",
+      "command": "npm",
+      "args": [
+        "run",
+        "app"
+      ],
+      "windows": {
+        "command": "npm.cmd",
+        "args": [
+          "run",
+          "app"
+        ]
+      },
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "statusbar": {
+          "hide": false,
+          "label": "$(play) run app",
+          "detail": "Sync descriptors and launch the runIT desktop app"
+        }
+      },
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      },
+      "runOptions": {
+        "instanceLimit": 1
+      }
+    },
+    {
+      "label": "runIT: build app",
+      "detail": "Sync descriptors, typecheck and build runit-app (dist/)",
+      "type": "process",
+      "command": "npm",
+      "args": [
+        "run",
+        "build"
+      ],
+      "windows": {
+        "command": "npm.cmd",
+        "args": [
+          "run",
+          "build"
+        ]
+      },
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "statusbar": {
+          "hide": true
+        }
+      },
+      "group": "build",
+      "problemMatcher": [
+        "$tsc"
+      ],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+      },
+      "runOptions": {
+        "instanceLimit": 1
+      }
+    }
+  ]
+}

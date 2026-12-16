@@ -2,6 +2,7 @@ import { searchScore } from '@ui/components'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Calculator, Delete, Plus } from 'lucide-react'
 import type { ExpressionLanguage } from '@engine'
+import expressionSyntaxSpec from '../../engine/expression/expression_syntax.json'
 import './ExpressionEditor.css'
 
 /*
@@ -26,26 +27,13 @@ const MAX_SUGGESTIONS = 6
 
 type CharClass = 'input' | 'number' | 'fn' | 'op' | 'paren' | 'bad' | 'plain'
 
-const FLOAT_PAD: readonly (readonly string[])[] = [
-  ['7', '8', '9', '(', ')', '⌫'],
-  ['4', '5', '6', '*', '/', '^'],
-  ['1', '2', '3', '+', '-', '%'],
-  ['0', '.', ',', '←', '→', 'CLR'],
-  ['<', '>', '<=', '>=', '==', '!='],
-  ['&&', '||', '!', '?', ':', 'pi'],
-]
-const FLOAT_FUNCTIONS = ['min', 'max', 'abs', 'sqrt', 'round', 'floor', 'sin', 'cos', 'atan2', 'hypot']
-const BITS_PAD: readonly (readonly string[])[] = [
-  ['7', '8', '9', '(', ')', '⌫'],
-  ['4', '5', '6', '&', '|', '^'],
-  ['1', '2', '3', '<<', '>>', '~'],
-  ['0', '0x', ',', '←', '→', 'CLR'],
-  ['A', 'B', 'C', 'D', 'E', 'F'],
-]
-const BITS_FUNCTIONS = ['bit', 'set', 'clear', 'toggle', 'popcount', 'rol', 'ror', 'clz', 'ctz', 'bswap']
+const FLOAT_PAD: readonly (readonly string[])[] = expressionSyntaxSpec.keypad.float.rows
+const FLOAT_FUNCTIONS: readonly string[] = expressionSyntaxSpec.keypad.float.functions
+const BITS_PAD: readonly (readonly string[])[] = expressionSyntaxSpec.keypad.bit.rows
+const BITS_FUNCTIONS: readonly string[] = expressionSyntaxSpec.keypad.bit.functions
 /** Pad labels that insert something else. */
-const PAD_TEXT: Readonly<Record<string, string>> = { '*': ' * ', '/': ' / ', '^': ' ^ ', '+': ' + ', '-': ' - ', '%': ' % ', '<': ' < ', '>': ' > ', '<=': ' <= ', '>=': ' >= ', '==': ' == ', '!=': ' != ', '&&': ' && ', '||': ' || ', '?': ' ? ', ':': ' : ', ',': ', ', '&': ' & ', '|': ' | ', '<<': ' << ', '>>': ' >> ' }
-const PAD_LABEL: Readonly<Record<string, string>> = { '*': '×', '/': '÷', '-': '−', '&&': 'and', '||': 'or', '!': 'not', pi: 'π' }
+const PAD_TEXT: Readonly<Record<string, string>> = expressionSyntaxSpec.keypad.insertText
+const PAD_LABEL: Readonly<Record<string, string>> = expressionSyntaxSpec.keypad.labels
 
 const inputOf = (text: string): number => Number(text.slice(2))
 

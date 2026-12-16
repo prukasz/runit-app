@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "kind": "ui-widgets",
+  "maxLevels": 5,
+  "defaultRange": { "min": 0, "max": 100 },
+  "look": {
+    "textColor": { "prop": "TEXT_COLOR", "kinds": ["screen", "container", "label"] },
+    "bgColor": { "prop": "BG_COLOR", "kinds": ["screen", "container", "label", "bar", "arc", "chart"] },
+    "borderColor": { "prop": "BORDER_COLOR", "kinds": ["container", "chart"] },
+    "indicatorColor": { "prop": "INDICATOR_COLOR", "kinds": ["bar", "arc", "led", "chart"] },
+    "font": { "prop": "FONT", "kinds": ["screen", "container", "label"] }
+  },
+  "shape": {
+    "radius": "RADIUS",
+    "borderWidth": "BORDER_WIDTH"
+  },
+  "bindProps": {
+    "x": "X",
+    "y": "Y",
+    "w": "WIDTH",
+    "h": "HEIGHT",
+    "value": "VALUE",
+    "points": "POINTS",
+    "text": "TEXT",
+    "textColor": "TEXT_COLOR",
+    "bgColor": "BG_COLOR",
+    "borderColor": "BORDER_COLOR",
+    "indicatorColor": "INDICATOR_COLOR",
+    "font": "FONT"
+  },
+  "widgets": {
+    "label": {
+      "start": { "text": "Label" },
+      "help": "a text"
+    },
+    "bar": {
+      "start": { "w": 160, "h": 16, "value": 50 },
+      "size": { "w": 260, "h": 13 },
+      "help": "a value in its range as a filled bar",
+      "value": true,
+      "range": true
+    },
+    "arc": {
+      "start": { "w": 100, "h": 100, "value": 50 },
+      "size": { "w": 130, "h": 130 },
+      "help": "a value in its range as a filled arc, a gauge",
+      "value": true,
+      "range": true
+    },
+    "led": {
+      "start": { "value": 255 },
+      "size": { "w": 26, "h": 26 },
+      "help": "a light of a colour and a brightness",
+      "value": true
+    },
+    "chart": {
+      "start": { "w": 200, "h": 120 },
+      "size": { "h": 260 },
+      "help": "the last values of the program as a line",
+      "range": true,
+      "points": true
+    },
+    "container": {
+      "start": { "w": 120, "h": 80 },
+      "size": { "w": 130, "h": 130 },
+      "help": "a box that holds other widgets"
+    }
+  }
+}

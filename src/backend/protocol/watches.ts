@@ -1,4 +1,5 @@
 import type { FieldValues } from '../catalog/codec'
+import { decodeStruct, structSize } from '../catalog/structCodec'
 import type { ServiceCatalog } from '../catalog/services'
 import type { LinkDefinitions } from '../definitions'
 import { serviceCall } from './calls'
@@ -34,6 +35,12 @@ export interface WatchEntry {
 
 /** An entry out of a PUSH frame's data of the watches' stream; undefined when it is too short. */
 export const decodeWatchEntry = (defs: LinkDefinitions, data: Uint8Array): WatchEntry | undefined => {
-  if (data.length < 3) return undefined
-  return { owner: data[0]!, id: data[1]!, ok: data[2] === defs.status.ok, data: data.subarray(3) }
+  const head = decodeStruct('sys_watch_entry_hdr', data, 0)
+  if (!head) return undefined
+  return {
+    owner: Number(head.owner),
+    id: Number(head.id),
+    ok: Number(head.status) === defs.status.ok,
+    data: data.subarray(structSize('sys_watch_entry_hdr')),
+  }
 }

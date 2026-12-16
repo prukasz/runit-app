@@ -1,8 +1,11 @@
-import { decodeFields, encodeFields, PayloadError, readValue, rawWidth } from '../catalog/codec'
-import type { FieldRecord, FieldValue, FieldValues, Layout } from '../catalog/codec'
+import { decodeFields, encodeFields, PayloadError } from '../catalog/codec'
+import type { FieldRecord, FieldValues, Layout } from '../catalog/codec'
+import { decodeStruct, encodeStruct, structSize } from '../catalog/structCodec'
 import { sideOf } from '../catalog/services'
-import type { CatalogEntry, CommandDef, Returns, ServiceCatalog, Side } from '../catalog/services'
+import type { CatalogEntry, CommandDef, ServiceCatalog, Side } from '../catalog/services'
 import type { Request } from './frame'
+export { decodeAnswer } from './answers'
+export type { Decoded, LeadAnswer } from './answers'
 
 /*
  * The request of any command of the catalog, and its answer decoded as its descriptor says. Pure: no link, so the same request
@@ -69,7 +72,8 @@ export const deviceOp = (catalog: ServiceCatalog, entry: CatalogEntry, command: 
 }
 
 /** `[dir][target u8][op u16 LE][args]`: the body of an addressed command (a device's, a provider's). */
-const addressed = (dir: number, target: number, op: number, args: Uint8Array): Uint8Array => concat(Uint8Array.of(dir, target, op & 0xff, op >> 8), args)
+const addressed = (dir: number, target: number, op: number, args: Uint8Array): Uint8Array =>
+  concat(encodeStruct('cmd_addressed_body_hdr', { dir, target, op }), args)
 
 /** A stored frame of an addressed command, `[key][dir][target u8][op u16 LE][args]`, read back into its parts. */
 export interface AddressedFrame {
@@ -81,8 +85,17 @@ export interface AddressedFrame {
 }
 
 /** The parts of an addressed command's stored frame (the mirror of `addressed` under its key); undefined when it is shorter than its head. */
-export const readAddressed = (frame: Uint8Array): AddressedFrame | undefined =>
-  frame.length < 5 ? undefined : { key: frame[0]!, dir: frame[1]!, target: frame[2]!, op: frame[3]! | (frame[4]! << 8), args: frame.subarray(5) }
+export const readAddressed = (frame: Uint8Array): AddressedFrame | undefined => {
+  const head = decodeStruct('cmd_addressed_frame_hdr', frame, 0)
+  if (!head) return undefined
+  return {
+    key: Number(head.key),
+    dir: Number(head.dir),
+    target: Number(head.target),
+    op: Number(head.op),
+    args: frame.subarray(structSize('cmd_addressed_frame_hdr')),
+  }
+}
 
 /**
  * A command of a system service: `serviceCall(catalog, 'SYS', 'DEADMAN', { timeout_ms: 500 }, 'write')`. `side` may be left out
@@ -250,49 +263,4 @@ export const readDeviceFrame = (catalog: ServiceCatalog, frame: Uint8Array, type
     if (error instanceof PayloadError) return undefined
     throw error
   }
-}
-
-/* ---- answers ---- */
-
-/** An answer whose descriptor has a `lead`: the number in front (a count, a total), then the rows. */
-export interface LeadAnswer {
-  readonly lead: number
-  readonly rows: readonly FieldValue[] | readonly FieldRecord[]
-}
-
-export type Decoded = FieldValue | FieldRecord | readonly FieldValue[] | readonly FieldRecord[] | LeadAnswer
-
-const chunks = (data: Uint8Array, size: number, what: string): Uint8Array[] => {
-  if (size <= 0) throw new PayloadError(`${what}: an element of no size.`)
-  if (data.length % size !== 0) throw new PayloadError(`${what}: ${data.length} bytes are not whole elements of ${size}.`)
-  return Array.from({ length: data.length / size }, (_, i) => data.subarray(i * size, (i + 1) * size))
-}
-
-const rowsOf = (returns: Returns, data: Uint8Array, what: string): Decoded => {
-  if (returns.kind === 'struct') {
-    if (!returns.array) return decodeFields(returns.layout, data)
-    if (returns.layout.variable) throw new PayloadError(`${what}: a list of structs that end in a field of any length.`)
-    return chunks(data, returns.layout.fixed, what).map((c) => decodeFields(returns.layout, c))
-  }
-  const width = rawWidth(returns.rawType)
-  const unscale = (v: FieldValue): FieldValue => (returns.scale && returns.scale !== 1 && typeof v === 'number' ? v / returns.scale : v)
-  if (!returns.array || width === undefined) return unscale(readValue(data, 0, returns.rawType, width, returns.boolean))
-  return chunks(data, width, what).map((c) => unscale(readValue(c, 0, returns.rawType, width, returns.boolean)))
-}
-
-/**
- * The answer as its descriptor describes it: a struct by field id, a value, or a list of either; with a `lead`, the number in
- * front and the rows after it.
- */
-const decodeReturns = (returns: Returns, data: Uint8Array, what = 'answer'): Decoded => {
-  if (!returns.lead) return rowsOf(returns, data, what)
-  const width = rawWidth(returns.lead.rawType)!
-  const lead = Number(readValue(data, 0, returns.lead.rawType, width))
-  return { lead, rows: rowsOf(returns, data.subarray(width), what) as LeadAnswer['rows'] }
-}
-
-/** The decoded answer of a call; undefined when its side describes none. */
-export const decodeAnswer = (call: Pick<ServiceCall, 'command' | 'side' | 'label'>, data: Uint8Array): Decoded | undefined => {
-  const returns = call.command[call.side]?.returns
-  return returns ? decodeReturns(returns, data, call.label) : undefined
 }

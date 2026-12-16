@@ -3,6 +3,9 @@ import type { ReactNode } from 'react'
 import { Bluetooth, Cable, Link2, Terminal, Trash2, Wifi } from 'lucide-react'
 import type { RunitLink, SessionPeer } from '@backend'
 import { ActionRow, Button, Card, CardStack, DisclosureSection, EditableField, PageShell, PanelHeader, ScreenNote, SegmentedSwitch, ToggleChip, errorText, useErrorToast } from '@ui/components'
+import { JsonLayoutRenderer } from '@ui/framework'
+import type { LayoutNode } from '@ui/framework'
+import workspaceSpec from '../ui-specs/workspace.json'
 import { ErrorsCard } from '../console/ErrorView'
 import { buildProviderRegistry } from './providerRegistry'
 import type { ProviderRegistry } from './providerRegistry'
@@ -263,12 +266,15 @@ export function ConnectionsScreen({ routing, registry, onName, wired = [], setti
   refresh?: number
 }) {
   return (
-    <PageShell
-      className="connections"
-    >
-      <BoardProviders routing={routing} registry={registry} onName={onName} />
-      {settings}
-      {wired.map((board) => <WiredProviders key={board.id} board={board} refresh={refresh} />)}
+    <PageShell className="connections">
+      <JsonLayoutRenderer
+        nodes={workspaceSpec.screens.connections as unknown as readonly LayoutNode[]}
+        slots={{
+          'board-providers': () => <BoardProviders routing={routing} registry={registry} onName={onName} />,
+          settings: () => settings ?? null,
+          'wired-providers': () => <>{wired.map((board) => <WiredProviders key={board.id} board={board} refresh={refresh} />)}</>,
+        }}
+      />
     </PageShell>
   )
 }

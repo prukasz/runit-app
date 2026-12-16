@@ -3,6 +3,8 @@ import { Download, Plus, RefreshCw, Send, Trash2 } from 'lucide-react'
 import { bundledEnums } from '@backend'
 import type { FieldValues, WireField } from '@backend'
 import { ActionRow, Badge, Button, Card, CardStack, ChoiceField, FormGrid, FormRow, HexField, PageShell, PanelHeader, ScreenNote, Switch, TextField } from '@ui/components'
+import { JsonLayoutRenderer } from '@ui/framework'
+import type { LayoutNode, SlotRegistry } from '@ui/framework'
 import { ErrorsCard } from '../console/ErrorView'
 import type { Choice } from '@ui/components'
 import type { GattCharacteristic, GattService } from '../project/projectFile'
@@ -180,8 +182,18 @@ function GattEditor({ section, state, registry }: { section: SettingSection; sta
 
 type SectionProps = { section: SettingSection; state: BoardSettingsState; context: PinContext; nameOf: (device: number) => string; registry: ProviderRegistry }
 
-/** The forms of a section's settings. */
+/** The forms of a section's settings (uses `service.ui.layout` when declared in JSON, else stacks every group/table/editor). */
 function SettingsCards({ section, state, context, nameOf, registry }: SectionProps): ReactNode {
+  const customLayout = section.service.ui?.layout
+  if (customLayout && customLayout.length > 0) {
+    const slots: Record<string, () => ReactNode> = {
+      errors: () => (section.service.key !== undefined ? <ErrorsCard about={`router_key:${section.service.key}`} /> : null),
+      gatt: () => (section.record?.editor === 'ble' ? <GattEditor section={section} state={state} registry={registry} /> : null),
+    }
+    for (const g of section.groups) slots[`form:${g.command.id}`] = () => <FormCard key={g.key} group={g} state={state} context={context} />
+    for (const t of section.tables) slots[`table:${t.command.id}`] = () => <TableCard key={t.key} table={t} state={state} nameOf={nameOf} />
+    return <JsonLayoutRenderer nodes={customLayout as unknown as readonly LayoutNode[]} slots={slots as SlotRegistry} />
+  }
   return (
     <>
       {section.groups.map((g) => <FormCard key={g.key} group={g} state={state} context={context} />)}
@@ -194,6 +206,7 @@ function SettingsCards({ section, state, context, nameOf, registry }: SectionPro
 /** A section's settings: header with fixed Read button, board errors card, and setting cards. */
 export function SettingsSection({ title, first = false, ...props }: SectionProps & { title?: boolean; first?: boolean }) {
   const { section, state } = props
+  const hasCustomLayout = (section.service.ui?.layout?.length ?? 0) > 0
   return (
     <>
       {title && (
@@ -203,10 +216,14 @@ export function SettingsSection({ title, first = false, ...props }: SectionProps
           </Button>
         </PanelHeader>
       )}
-      <CardStack>
-        {section.service.key !== undefined && <ErrorsCard about={`router_key:${section.service.key}`} />}
+      {hasCustomLayout ? (
         <SettingsCards {...props} />
-      </CardStack>
+      ) : (
+        <CardStack>
+          {section.service.key !== undefined && <ErrorsCard about={`router_key:${section.service.key}`} />}
+          <SettingsCards {...props} />
+        </CardStack>
+      )}
     </>
   )
 }

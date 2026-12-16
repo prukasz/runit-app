@@ -24,8 +24,6 @@
 .devices-scan-list li { display: flex; align-items: center; gap: 8px; }
 .devices-scan-unknown { color: var(--muted); }
 .devices-answer { margin: 0; padding: 6px 8px; border-left: 3px solid var(--status-ok); font-size: var(--text-sm); white-space: pre-wrap; color: var(--active); }
-.fields-array { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
-.fields-array > .number-field { flex: 1 1 90px; min-width: 80px; max-width: 140px; }
 /* A long type name (POWER MUX (IDEAL DIODES)) is cut, never wider than the panel. */
 .devices-explorer .tree-slab-content, .devices-explorer .tree-slab-badges { min-width: 0; max-width: 100%; }
 .devices-explorer .tree-slab-badges .badge { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -43,8 +41,6 @@
 .devices-screen .panel-header .devices-title { width: 100%; }
 .devices-screen .panel-header:has(> h2 > .devices-title) > :not(h2) { flex: none; }
 /* A pin reference: the device, and beside it its pin (greyed until a device is chosen). */
-.form-grid > .form-row.is-wide { grid-column: 1 / -1; }
-.fields-pinref { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; width: 100%; min-width: 0; }
 /* A device row: its name sits level with the middle of its icon tile; with no badge (not on the board) no empty second line. */
 .shell .devices-explorer .tree-slab-row.two-row .tree-slab-item { align-items: center !important; }
 .shell .devices-explorer .tree-slab-row.two-row .tree-slab-icon { margin-top: 0 !important; }
@@ -52,9 +48,6 @@
 /* The whole row of a pin is the way to its settings. */
 .devices-pin { cursor: pointer; }
 .devices-pin:hover { background: var(--hover); }
-/* A bitmask's named bits: one chip each, on or off. */
-.fields-bits { display: flex; flex-wrap: wrap; gap: 6px; }
-
 /* A pin the board reported an error about (not read yet): the red edge of an error. */
 .devices-pin.has-error { box-shadow: inset 3px 0 var(--error); background: var(--error-bg); }
 .devices-pin.has-error .devices-pin-name { color: var(--error); }

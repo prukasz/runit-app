@@ -1,4 +1,5 @@
-import { firmwareField, firmwareStruct } from '../../generated/firmware'
+import { firmwareConst } from '../../generated/firmware'
+import { decodeStruct, structSize } from '../format/structCodec'
 import { decodeValue } from '../format/codec'
 import type { WireDefinitions } from '../format/definitions'
 import type { DataDef } from '../format/program'
@@ -81,20 +82,17 @@ export class TelemetryReader {
     if (frame.length < 2) return undefined
     const op = frame[0]
     const count = frame[1]!
-    const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength)
     const values: TelemetryValue[] = []
     const objects: TelemetryObject[] = []
     let at = 2
     if (op === this.defs.ops.setData) {
-      const dataHead = firmwareStruct('vm_wire_data_t').size
-      const offId = firmwareField('vm_wire_data_t', 'id').offset
-      const offStart = firmwareField('vm_wire_data_t', 'start_idx').offset
-      const offLen = firmwareField('vm_wire_data_t', 'byte_len').offset
+      const dataHead = structSize('vm_wire_data_t')
       for (let i = 0; i < count; i++) {
-        if (at + dataHead > frame.length) return undefined
-        const id = view.getUint16(at + offId, true)
-        const start = view.getUint16(at + offStart, true)
-        const length = view.getUint16(at + offLen, true)
+        const hdr = decodeStruct('vm_wire_data_t', frame, at)
+        if (!hdr) return undefined
+        const id = Number(hdr.id)
+        const start = Number(hdr.start_idx)
+        const length = Number(hdr.byte_len)
         at += dataHead
         if (at + length > frame.length) return undefined
         const bytes = frame.slice(at, at + length)
@@ -104,21 +102,20 @@ export class TelemetryReader {
         values.push({ id, start, bytes, ...(type ? { type } : {}), value: type ? decodeValue(type, bytes) : bytes, ...(variable ? { variable } : {}) })
       }
     } else if (op === this.defs.ops.addObjects) {
-      const objHead = firmwareStruct('vm_wire_obj_t').size
-      const offId = firmwareField('vm_wire_obj_t', 'id').offset
-      const offPayload = firmwareField('vm_wire_obj_t', 'payload_size').offset
-      const offTypeName = firmwareField('vm_wire_obj_t', 'type_name').offset
-      const offFlags = firmwareField('vm_wire_obj_t', 'flags').offset
+      const objHead = structSize('vm_wire_obj_t')
+      const nameShift = firmwareConst('VM_WIRE_HEAD_NAME_SHIFT')
+      const typeMask = firmwareConst('VM_WIRE_HEAD_TYPE_MASK')
       for (let i = 0; i < count; i++) {
-        if (at + objHead > frame.length) return undefined
-        const id = view.getUint16(at + offId, true)
-        const payload = view.getUint16(at + offPayload, true)
-        const typeAndName = frame[at + offTypeName]!
-        const flags = frame[at + offFlags]!
-        const nameLength = typeAndName >> 4
+        const hdr = decodeStruct('vm_wire_obj_t', frame, at)
+        if (!hdr) return undefined
+        const id = Number(hdr.id)
+        const payload = Number(hdr.payload_size)
+        const typeAndName = Number(hdr.type_name)
+        const flags = Number(hdr.flags)
+        const nameLength = typeAndName >> nameShift
         at += objHead
         if (at + nameLength > frame.length) return undefined
-        const type = this.typeOf.get(typeAndName & 0x0f)
+        const type = this.typeOf.get(typeAndName & typeMask)
         if (type) this.types.set(id, type)
         objects.push({ id, type, name: new TextDecoder().decode(frame.subarray(at, at + nameLength)), payload, flags })
         at += nameLength

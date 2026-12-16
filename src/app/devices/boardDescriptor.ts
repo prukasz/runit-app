@@ -64,24 +64,29 @@ export interface BoardPower {
 }
 
 /**
- * The boards the app knows: the runIT PCB, a plain ESP32-S3 or ESP32 devkit with only the ESP pins (no chips, no rails), or the
- * ESP-WROVER-KIT v4.1 with its LCD on its own SPI bus. The firmware is the same for all of them; the app writes the board's profile from its descriptor (`app/devices/boardProfile.ts`).
+ * The built-in board kinds, plus any additional `board_<id>.json` present in the runtime descriptor bundle.
  */
-export type BoardKind = 'pcb' | 'devkit' | 'esp32_devkit' | 'wrover_kit'
+export type BoardKind = 'pcb' | 'devkit' | 'esp32_devkit' | 'wrover_kit' | (string & {})
 
-/** Every bundled board, in the order the app lists them. */
-export const BOARD_KINDS: readonly BoardKind[] = ['pcb', 'devkit', 'esp32_devkit', 'wrover_kit']
+const boardFileToKind = (file: string): string =>
+  file === 'board.json' ? 'pcb' : file.replace(/^board_/, '').replace(/\.json$/, '')
 
-const BOARD_FILE: Readonly<Record<BoardKind, string>> = {
-  pcb: 'board.json',
-  devkit: 'board_devkit.json',
-  esp32_devkit: 'board_esp32_devkit.json',
-  wrover_kit: 'board_wrover_kit.json',
+const boardKindToFile = (kind: string): string =>
+  kind === 'pcb' ? 'board.json' : `board_${kind}.json`
+
+/** Every board in the active descriptor bundle (`board.json` first, then `board_*.json` sorted). */
+export const boardKinds = (): readonly BoardKind[] => {
+  const files = Object.keys(getRuntimeBundle().boards).sort((a, b) => (a === 'board.json' ? -1 : b === 'board.json' ? 1 : a.localeCompare(b)))
+  return files.map(boardFileToKind)
 }
 
-/** A bundled board (`board.json`, `board_devkit.json`, `board_esp32_devkit.json`, `board_wrover_kit.json`); by default the runIT PCB. */
+/** Every bundled board, in the order the app lists them (dynamically discovered from `common/board*.json`). */
+export const BOARD_KINDS: readonly BoardKind[] = boardKinds()
+
+/** A bundled board (`board.json`, `board_<kind>.json`); by default the runIT PCB. */
 export const bundledBoard = (kind: BoardKind = 'pcb'): BoardDescriptor => {
-  const json = getRuntimeBundle().boards[BOARD_FILE[kind]] as {
+  const boards = getRuntimeBundle().boards
+  const json = (boards[boardKindToFile(kind)] ?? boards['board.json']) as {
     name: string
     platform?: string
     revision: number

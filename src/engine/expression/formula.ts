@@ -1,3 +1,5 @@
+import { firmwareConst } from '../generated/firmware'
+import { decodeStruct, encodeStruct, structSize } from '../wire/format/structCodec'
 import type { EnumTables } from '../generated/wire'
 import { Failure, type FormulaError, type Node, parse } from './parse'
 import { type Flavor, OP_INFO, STACK_MAX, functionTable } from './syntax'
@@ -111,15 +113,25 @@ export const compileFormula = (context: FormulaContext, text: string, inputCount
   }
 }
 
-/** The block's state for a formula: header, constants (floats, or u32 for the bit block), code. */
+const EXPR_HDR_SIZE = structSize('vm_expr_code_t')
+const EXPR_CONST_SIZE = firmwareConst('VM_EXPR_CONST_SIZE')
+
+/** The block's state for a formula: `vm_expr_code_t` header, constants (floats, or u32 for the bit block), code. */
 export const formulaState = (flavor: Flavor, formula: Formula): Uint8Array => {
-  const bytes = new Uint8Array(4 + formula.constants.length * 4 + formula.code.length)
+  const constBytes = formula.constants.length * EXPR_CONST_SIZE
+  const bytes = new Uint8Array(EXPR_HDR_SIZE + constBytes + formula.code.length)
+  bytes.set(encodeStruct('vm_expr_code_t', {
+    const_cnt: formula.constants.length,
+    rt: 0, // board's own runtime flag
+    code_len: formula.code.length,
+  }), 0)
   const view = new DataView(bytes.buffer)
-  view.setUint8(0, formula.constants.length)
-  view.setUint8(1, 0) // rt: the board's own flag
-  view.setUint16(2, formula.code.length, true)
-  formula.constants.forEach((value, i) => (flavor === 'float' ? view.setFloat32(4 + i * 4, value, true) : view.setUint32(4 + i * 4, value >>> 0, true)))
-  bytes.set(formula.code, 4 + formula.constants.length * 4)
+  formula.constants.forEach((value, i) => (
+    flavor === 'float'
+      ? view.setFloat32(EXPR_HDR_SIZE + i * EXPR_CONST_SIZE, value, true)
+      : view.setUint32(EXPR_HDR_SIZE + i * EXPR_CONST_SIZE, value >>> 0, true)
+  ))
+  bytes.set(formula.code, EXPR_HDR_SIZE + constBytes)
   return bytes
 }
 
@@ -128,11 +140,17 @@ export const formulaState = (flavor: Flavor, formula: Formula): Uint8Array => {
  * bytes are not a formula state (shorter than the header says).
  */
 export const parseFormulaState = (flavor: Flavor, state: Uint8Array): { readonly constants: readonly number[]; readonly code: Uint8Array } | undefined => {
-  if (state.length < 4) return undefined
+  const head = decodeStruct('vm_expr_code_t', state, 0)
+  if (!head) return undefined
+  const count = Number(head.const_cnt)
+  const length = Number(head.code_len)
+  const codeAt = EXPR_HDR_SIZE + count * EXPR_CONST_SIZE
+  if (state.length < codeAt + length) return undefined
   const view = new DataView(state.buffer, state.byteOffset, state.byteLength)
-  const count = view.getUint8(0)
-  const length = view.getUint16(2, true)
-  if (state.length < 4 + count * 4 + length) return undefined
-  const constants = Array.from({ length: count }, (_, i) => (flavor === 'float' ? view.getFloat32(4 + i * 4, true) : view.getUint32(4 + i * 4, true)))
-  return { constants, code: state.slice(4 + count * 4, 4 + count * 4 + length) }
+  const constants = Array.from({ length: count }, (_, i) => (
+    flavor === 'float'
+      ? view.getFloat32(EXPR_HDR_SIZE + i * EXPR_CONST_SIZE, true)
+      : view.getUint32(EXPR_HDR_SIZE + i * EXPR_CONST_SIZE, true)
+  ))
+  return { constants, code: state.slice(codeAt, codeAt + length) }
 }

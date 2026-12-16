@@ -1,4 +1,5 @@
 import { bundledEnumValue, bundledLimit, firmwareConst, getFirmware, requestFrame, serviceCall } from '@backend'
+import widgetsSpec from '../ui-specs/widgets.json'
 import type { FieldValues, ServiceCatalog } from '@backend'
 import { doneKey, locate, outputKey, variableKey } from '@engine'
 import type { Catalog, CompileResult, Project, ValueKind, ValueType, Variable } from '@engine'
@@ -38,21 +39,9 @@ export type BindProp =
   | 'value' | 'points' | 'text'
   | 'textColor' | 'bgColor' | 'borderColor' | 'indicatorColor' | 'font'
 
-/** Maps an app property key to its firmware `SYS_SCREEN_PROP_<NAME>` suffix. */
-export const BIND_PROP_ENUM: Readonly<Record<BindProp, string>> = {
-  x: 'X',
-  y: 'Y',
-  w: 'WIDTH',
-  h: 'HEIGHT',
-  value: 'VALUE',
-  points: 'POINTS',
-  text: 'TEXT',
-  textColor: 'TEXT_COLOR',
-  bgColor: 'BG_COLOR',
-  borderColor: 'BORDER_COLOR',
-  indicatorColor: 'INDICATOR_COLOR',
-  font: 'FONT',
-}
+/** Maps an app property key to its firmware `SYS_SCREEN_PROP_<NAME>` suffix (loaded from `ui-specs/widgets.json`). */
+export const BIND_PROP_ENUM: Readonly<Record<BindProp, string>> =
+  widgetsSpec.bindProps as Readonly<Record<BindProp, string>>
 
 /**
  * What a widget property or template slot reads from a running VM program: the program of the screens' board, or with `main` (on

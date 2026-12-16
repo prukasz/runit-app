@@ -128,3 +128,88 @@ export const initRuntimeBundle = async (): Promise<boolean> => {
     return false
   }
 }
+
+const streamTransform = async (bytes: Uint8Array, transform: CompressionStream | DecompressionStream): Promise<Uint8Array> => {
+  const writer = transform.writable.getWriter()
+  await writer.write(bytes as unknown as BufferSource)
+  await writer.close()
+  const chunks: Uint8Array[] = []
+  const reader = transform.readable.getReader()
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    chunks.push(value)
+    total += value.byteLength
+  }
+  const out = new Uint8Array(total)
+  let off = 0
+  for (const c of chunks) { out.set(c, off); off += c.byteLength }
+  return out
+}
+
+const stripSchema = (doc: unknown): unknown => {
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return doc
+  const copy = { ...(doc as Record<string, unknown>) }
+  delete copy.$schema
+  return copy
+}
+
+/**
+ * Serializes the active app-side descriptor bundle into one compact gzip blob (~100 KB) for sharing or hot-reloading
+ * without rebuilding the app. Project files stored on the board (1.5–2 MB budget) hold only compact settings/data — never
+ * these descriptors — and the app reconstructs the full UI from them on load.
+ */
+export const packRuntimeBundle = async (bundle: ActiveBundle = activeBundle): Promise<Uint8Array> => {
+  const docs: Record<string, unknown> = {
+    'common/enums.json': { enums: bundle.enums },
+    'common/limits.json': stripSchema(bundle.limits),
+    'common/firmware.json': stripSchema(bundle.firmware),
+    'common/errors.json': stripSchema(bundle.errors),
+  }
+  for (const [name, json] of Object.entries(bundle.boards)) docs[`common/${name}`] = stripSchema(json)
+  const addList = (folder: string, list: readonly DescriptorFile[]) => {
+    for (const item of list) {
+      const file = item.source.split('/').pop() ?? item.source
+      docs[`${folder}/${file}`] = stripSchema(item.json)
+    }
+  }
+  addList('services', bundle.services)
+  addList('contracts', bundle.contracts)
+  addList('devices', bundle.devices)
+  addList('providers', bundle.providers)
+  addList('blocks', bundle.blocks)
+  const raw = new TextEncoder().encode(JSON.stringify(docs))
+  return streamTransform(raw, new CompressionStream('gzip'))
+}
+
+/**
+ * Unpacks a compact `bundle.pack.json.gz` blob (from board storage or file) into a `RuntimeBundlePayload`.
+ * Pass the result to `setRuntimeBundle()` to reconstruct the entire UI and catalog in place.
+ */
+export const unpackRuntimeBundle = async (gzipBytes: Uint8Array, source = 'packed-bundle'): Promise<RuntimeBundlePayload> => {
+  const raw = await streamTransform(gzipBytes, new DecompressionStream('gzip'))
+  const docs = JSON.parse(new TextDecoder().decode(raw)) as Record<string, unknown>
+  const pickFolder = (prefix: string): DescriptorFile[] =>
+    Object.keys(docs)
+      .filter((k) => k.startsWith(prefix) && k.endsWith('.json'))
+      .sort()
+      .map((k) => ({ source: `${source}/${k}`, json: docs[k] }))
+  const boards: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(docs)) {
+    if (k.startsWith('common/board') && k.endsWith('.json')) boards[k.slice('common/'.length)] = v
+  }
+  return {
+    source,
+    ...(docs['common/enums.json'] ? { enums: docs['common/enums.json'] as { readonly enums: EnumTables } } : {}),
+    ...(docs['common/limits.json'] ? { limits: docs['common/limits.json'] as GeneratedLimits } : {}),
+    ...(docs['common/firmware.json'] ? { firmware: docs['common/firmware.json'] as FirmwareSpec } : {}),
+    ...(docs['common/errors.json'] ? { errors: docs['common/errors.json'] } : {}),
+    services: pickFolder('services/'),
+    contracts: pickFolder('contracts/'),
+    devices: pickFolder('devices/'),
+    providers: pickFolder('providers/'),
+    blocks: pickFolder('blocks/'),
+    ...(Object.keys(boards).length > 0 ? { boards } : {}),
+  }
+}

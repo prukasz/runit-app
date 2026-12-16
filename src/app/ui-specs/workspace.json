@@ -1,0 +1,334 @@
+{
+  "schemaVersion": 1,
+  "kind": "ui-workspace",
+  "views": [
+    { "name": "Project", "icon": "folder-open", "title": "Project" },
+    { "name": "Devices", "icon": "cpu", "title": "Devices" },
+    { "name": "Code", "icon": "code-2", "title": "Code" },
+    { "name": "Screens", "icon": "monitor-smartphone", "title": "Screens" },
+    { "name": "Console", "icon": "scroll-text", "title": "Console" }
+  ],
+  "projectTabs": {
+    "board": [
+      { "id": "boards", "icon": "network", "label": "Boards", "title": "This board's id and the board wired to it: its UART, its id and devices", "profile": false },
+      { "id": "connections", "icon": "waypoints", "label": "Connections", "title": "Providers (Bluetooth, UART, the console), what each carries, their sessions and the Bluetooth ways", "profile": false },
+      { "id": "wifi-mqtt", "icon": "wifi", "label": "Wi-Fi & MQTT", "title": "Connect the board to Wi-Fi, configure the MQTT broker and open a session over MQTT", "profile": false },
+      { "id": "power", "icon": "zap", "label": "Power", "title": "The power manager's settings and what the right panel shows of the board's power", "profile": false },
+      { "id": "display", "icon": "monitor", "label": "Display", "title": "SPI/colour displays, backlight, health and LVGL render engine", "profile": true }
+    ],
+    "interfaces": [
+      { "id": "interfaces:uart", "kind": "uart", "icon": "cable", "label": "UART", "title": "The UART controllers: a port with its terminal, or the link to another board" },
+      { "id": "interfaces:i2c", "kind": "i2c", "icon": "radar", "label": "I2C", "title": "The I2C buses: their pins, the devices on them, a scan" },
+      { "id": "interfaces:spi", "kind": "spi", "icon": "circuit-board", "label": "SPI", "title": "The SPI buses: their pins, transfer size and devices on them" }
+    ],
+    "app": [
+      { "id": "app-settings", "icon": "monitor", "label": "App settings", "title": "What belongs to the app on this computer: its look" }
+    ]
+  },
+  "screens": {
+    "power": [
+      {
+        "kind": "stack",
+        "children": [
+          {
+            "kind": "card",
+            "title": "Power manager",
+            "icon": "zap",
+            "subhead": "Keeps the board within its power budget, negotiates USB-PD, estimates the battery and responds to faults.",
+            "help": "The project's power manager (STOP, then LAYOUT/RAIL to start, STOP to stop), with the board's limits and rails. Toggling while connected applies immediately; Write keeps it across restarts.",
+            "actionsSlot": "pm-actions",
+            "children": [
+              { "kind": "slot", "id": "pm-mismatch" }
+            ]
+          }
+        ]
+      },
+      { "kind": "slot", "id": "pm-settings", "when": "powerManagerOn" },
+      {
+        "kind": "section",
+        "title": "Live power display",
+        "actionsSlot": "live-actions",
+        "when": "canAddReading",
+        "children": [
+          { "kind": "slot", "id": "live-readings" }
+        ]
+      }
+    ],
+    "display": [
+      {
+        "kind": "stack",
+        "children": [
+          {
+            "kind": "card",
+            "title": "LVGL screen",
+            "icon": "sparkles",
+            "subhead": "Draws on an SPI colour display.",
+            "help": "An SPI colour display bound to LVGL: its memory pool, DMA buffers and rendering.",
+            "actionsSlot": "display-actions",
+            "children": [
+              { "kind": "note", "when": "needsSpiBus", "text": "Needs an SPI bus: turn one on in Interfaces → SPI." },
+              { "kind": "note", "when": "busNoPins", "text": "The SPI bus has no pins yet: set them in Interfaces → SPI." },
+              { "kind": "slot", "id": "display-body", "when": "hasScreen" }
+            ]
+          }
+        ]
+      }
+    ],
+    "connections": [
+      { "kind": "slot", "id": "board-providers" },
+      { "kind": "slot", "id": "settings" },
+      { "kind": "slot", "id": "wired-providers" }
+    ],
+    "wifiMqtt": [
+      {
+        "kind": "stack",
+        "children": [
+          {
+            "kind": "card",
+            "title": "Board Wi-Fi",
+            "icon": "wifi",
+            "subheadSlot": "wifi-subhead",
+            "actionsSlot": "wifi-actions",
+            "help": "The network is kept in the project. Connect Wi-Fi sends it to the board (WIFI CONFIG) and starts joining it (WIFI CONNECT); the board keeps it joined, rejoining after a drop, until Disconnect.",
+            "children": [
+              { "kind": "slot", "id": "wifi-body" }
+            ]
+          },
+          {
+            "kind": "card",
+            "title": "MQTT broker",
+            "icon": "radio",
+            "subheadSlot": "broker-subhead",
+            "actionsSlot": "broker-actions",
+            "help": "The broker and its login are kept in the project. The board's MQTT client is off until enabled here (or by its boot record): then it connects to the broker whenever Wi-Fi is up, its client id the board's name, its topics made of its Bluetooth address. Apply sends a changed broker; Save for boot stores it with the switch's state.",
+            "children": [
+              { "kind": "slot", "id": "broker-body" }
+            ]
+          },
+          {
+            "kind": "card",
+            "title": "App MQTT session",
+            "icon": "plug",
+            "subheadSlot": "session-subhead",
+            "help": "Connects this app to the project's broker and opens a full runIT session with the main board on a topic of its own: runit/session/{mac}/{session id}, the session id random for each connection.",
+            "children": [
+              { "kind": "slot", "id": "session-body" }
+            ]
+          },
+          { "kind": "slot", "id": "status-note" }
+        ]
+      }
+    ],
+    "boards": [
+      {
+        "kind": "stack",
+        "children": [
+          {
+            "kind": "card",
+            "title": "Configuration issues",
+            "when": "hasProblems",
+            "children": [
+              { "kind": "slot", "id": "problems" }
+            ]
+          },
+          {
+            "kind": "card",
+            "title": "This board",
+            "icon": "cpu",
+            "children": [
+              { "kind": "slot", "id": "this-board" }
+            ]
+          },
+          { "kind": "slot", "id": "remote-boards" },
+          { "kind": "slot", "id": "undetected-boards" },
+          {
+            "kind": "card",
+            "title": "Add a board",
+            "icon": "plus",
+            "when": "canAddBoard",
+            "subhead": "Scan: the main board looks for boards nearby over Bluetooth. Offline: set one up now and link it later.",
+            "actionsSlot": "add-board-actions",
+            "children": [
+              { "kind": "slot", "id": "add-board" }
+            ]
+          }
+        ]
+      }
+    ],
+    "project": [
+      {
+        "kind": "stack",
+        "children": [
+          { "kind": "slot", "id": "notice" },
+          {
+            "kind": "card",
+            "title": "Project",
+            "actionsSlot": "project-actions",
+            "children": [
+              { "kind": "slot", "id": "project-body" }
+            ]
+          },
+          {
+            "kind": "card",
+            "title": "Projects",
+            "actionsSlot": "projects-actions",
+            "children": [
+              { "kind": "slot", "id": "projects-list" }
+            ]
+          }
+        ]
+      }
+    ],
+    "device": [
+      {
+        "kind": "stack",
+        "children": [
+          { "kind": "slot", "id": "errors" },
+          { "kind": "slot", "id": "board" },
+          { "kind": "slot", "id": "settings" },
+          { "kind": "slot", "id": "extra-settings" },
+          { "kind": "slot", "id": "policy" },
+          { "kind": "slot", "id": "pins" },
+          { "kind": "slot", "id": "start" },
+          { "kind": "slot", "id": "links" }
+        ]
+      }
+    ],
+    "deviceRemote": [
+      {
+        "kind": "stack",
+        "children": [
+          { "kind": "slot", "id": "errors" },
+          { "kind": "slot", "id": "remote-alias" },
+          { "kind": "slot", "id": "policy" },
+          { "kind": "slot", "id": "links" }
+        ]
+      }
+    ],
+    "interfaces": {
+      "uart": [
+        {
+          "kind": "stack",
+          "children": [
+            { "kind": "slot", "id": "shadowed" },
+            { "kind": "slot", "id": "controllers" },
+            { "kind": "slot", "id": "tester" }
+          ]
+        }
+      ],
+      "spi": [
+        {
+          "kind": "stack",
+          "children": [
+            { "kind": "slot", "id": "shadowed" },
+            { "kind": "slot", "id": "controllers" }
+          ]
+        }
+      ],
+      "i2c": [
+        {
+          "kind": "stack",
+          "children": [
+            { "kind": "slot", "id": "shadowed" },
+            { "kind": "slot", "id": "controllers" },
+            { "kind": "slot", "id": "tester" }
+          ]
+        }
+      ]
+    },
+    "boardProfile": [
+      {
+        "kind": "stack",
+        "children": [
+          { "kind": "slot", "id": "notice" },
+          { "kind": "slot", "id": "profile-card" }
+        ]
+      }
+    ]
+  },
+  "appSettingsLayout": [
+    {
+      "kind": "stack",
+      "children": [
+        {
+          "kind": "card",
+          "title": "Appearance",
+          "children": [
+            { "kind": "slot", "id": "appearance" }
+          ]
+        },
+        {
+          "kind": "card",
+          "title": "Controls",
+          "help": "Fields marked by descriptors as ranges or two-state choices can render as sliders or switches.",
+          "children": [
+            {
+              "kind": "form",
+              "fields": [
+                {
+                  "id": "sliders",
+                  "type": "boolean",
+                  "label": "Sliders for ranges",
+                  "description": "Show bounded numeric fields as sliders instead of number inputs."
+                },
+                {
+                  "id": "switches",
+                  "type": "boolean",
+                  "label": "Switches for on / off",
+                  "description": "Show two-state choices as toggle switches instead of dropdowns."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "card",
+          "title": "Board profiles",
+          "help": "The built-in profiles (runIT PCB, the devkits) are locked: unlocking one makes a copy of it to change. With this on, it is unlocked and changed in place instead; Restore (Board profile) takes it back as it ships.",
+          "children": [
+            {
+              "kind": "form",
+              "fields": [
+                {
+                  "id": "builtInEdits",
+                  "type": "boolean",
+                  "label": "Edit built-in profiles",
+                  "description": "Unlock and change a built-in board profile in place instead of making a copy."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "card",
+          "title": "Descriptor bundle",
+          "help": "App-side UI and firmware descriptors (constants, struct layouts, devices, contracts, VM blocks, boards). Kept in the app — never embedded in board project storage — so loading compact project settings from the board reconstructs the full UI.",
+          "children": [
+            { "kind": "slot", "id": "descriptors" }
+          ]
+        }
+      ]
+    }
+  ],
+  "blockCategories": {
+    "order": ["flow", "data", "logic", "time", "device", "system"],
+    "titles": {
+      "flow": "Flow",
+      "logic": "Logic",
+      "data": "Data",
+      "time": "Time",
+      "device": "Devices",
+      "system": "System"
+    }
+  },
+  "deviceCategories": {
+    "io": "IO & Expanders",
+    "motor": "Motors & Actuators",
+    "power": "Power",
+    "display": "Displays",
+    "sensor": "Sensors",
+    "bus": "Buses",
+    "virtual": "Virtual & Test"
+  },
+  "baudPresets": [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1500000, 2000000, 3000000]
+}

@@ -3,7 +3,10 @@ import type { ReactNode } from 'react'
 import { Activity, Play, PlugZap, RotateCcw, Sparkles, Square, Unplug } from 'lucide-react'
 import { bundledEnums } from '@backend'
 import type { CatalogEntry, FieldValues } from '@backend'
-import { ActionRow, Badge, Button, Card, CardStack, ChoiceField, DisclosureSection, EditableField, FormGrid, FormRow, NumberField, PageShell, ScreenNote, Slider, Switch, useErrorToast } from '@ui/components'
+import { ActionRow, Badge, Button, Card, ChoiceField, DisclosureSection, EditableField, FormGrid, FormRow, NumberField, PageShell, ScreenNote, Slider, Switch, useErrorToast } from '@ui/components'
+import { JsonLayoutRenderer } from '@ui/framework'
+import type { LayoutNode } from '@ui/framework'
+import workspaceSpec from '../ui-specs/workspace.json'
 import type { Choice } from '@ui/components'
 import type { ProjectFile } from '../project/projectFile'
 import { FieldsForm } from '../devices/FieldsForm'
@@ -335,96 +338,92 @@ export function DisplayScreen({ devices, owner, profileMode = false, locked = fa
 
   return (
     <PageShell>
-      <CardStack>
-        <Card
-          title="LVGL screen"
-          icon={<Sparkles aria-hidden="true" />}
-          help="An SPI colour display bound to LVGL: its memory pool, DMA buffers and rendering."
-          {...(screen ? {} : { subhead: 'Draws on an SPI colour display.' })}
-          actions={(
+      <JsonLayoutRenderer
+        nodes={workspaceSpec.screens.display as unknown as readonly LayoutNode[]}
+        flags={{ needsSpiBus: !screen && !bus, busNoPins: Boolean(screen && busNoPins), hasScreen: screen !== undefined }}
+        slots={{
+          'display-actions': () => (
             <ActionRow inline>
               {screen && devices.connected && <Badge tone={statusTone} size="compact">{statusLabel}</Badge>}
               <span title={switchTitle}><Switch label={screen ? 'On' : 'Off'} checked={screen !== undefined} disabled={locked || busy || screen?.system === true || (!screen && !bus)} onChange={toggle} /></span>
             </ActionRow>
-          )}
-        >
-          {!screen && !bus && <ScreenNote>Needs an SPI bus: turn one on in Interfaces → SPI.</ScreenNote>}
-          {screen && (
-            <>
-              {busNoPins && <ScreenNote>The SPI bus has no pins yet: set them in Interfaces → SPI.</ScreenNote>}
-          <FormGrid>
-            {displays.length > 1 && <FormRow label="Display">
-              <ChoiceField<number>
-                aria-label="LVGL display device"
-                value={displayId}
-                choices={displayChoices}
-                placeholder="No display"
-                disabled={busy}
-                onChange={(id) => id !== undefined && setDisplayId(id)}
-              />
-            </FormRow>}
-            <FormRow label="Rotation">
-              <ChoiceField<number>
-                aria-label="LVGL screen rotation"
-                value={rotation}
-                choices={rotations}
-                disabled={busy || (profileMode && locked)}
-                onChange={changeRotation}
-              />
-            </FormRow>
-            <FormRow label="LVGL pool (KB)" note="32 KB recommended on ESP32 without PSRAM; up to 200 KB with PSRAM.">
-              <NumberField
-                aria-label="LVGL pool in KB"
-                value={poolKb}
-                min={pool.min! / 1024}
-                max={pool.max! / 1024}
-                step={8}
-                integer
-                disabled={busy}
-                onCommit={(v) => setPoolKb(Math.max(pool.min! / 1024, Math.min(pool.max! / 1024, v)))}
-              />
-            </FormRow>
-            <FormRow label="Refresh rate (Hz)">
-              <NumberField
-                aria-label="LVGL refresh rate in Hz"
-                value={refreshHz}
-                min={refresh.min}
-                max={refresh.max}
-                step={1}
-                integer
-                disabled={busy}
-                onCommit={(v) => setRefreshHz(Math.max(refresh.min!, Math.min(refresh.max!, v)))}
-              />
-            </FormRow>
-          </FormGrid>
+          ),
+          'display-body': () =>
+            screen ? (
+              <>
+                <FormGrid>
+                  {displays.length > 1 && <FormRow label="Display">
+                    <ChoiceField<number>
+                      aria-label="LVGL display device"
+                      value={displayId}
+                      choices={displayChoices}
+                      placeholder="No display"
+                      disabled={busy}
+                      onChange={(id) => id !== undefined && setDisplayId(id)}
+                    />
+                  </FormRow>}
+                  <FormRow label="Rotation">
+                    <ChoiceField<number>
+                      aria-label="LVGL screen rotation"
+                      value={rotation}
+                      choices={rotations}
+                      disabled={busy || (profileMode && locked)}
+                      onChange={changeRotation}
+                    />
+                  </FormRow>
+                  <FormRow label="LVGL pool (KB)" note="32 KB recommended on ESP32 without PSRAM; up to 200 KB with PSRAM.">
+                    <NumberField
+                      aria-label="LVGL pool in KB"
+                      value={poolKb}
+                      min={pool.min! / 1024}
+                      max={pool.max! / 1024}
+                      step={8}
+                      integer
+                      disabled={busy}
+                      onCommit={(v) => setPoolKb(Math.max(pool.min! / 1024, Math.min(pool.max! / 1024, v)))}
+                    />
+                  </FormRow>
+                  <FormRow label="Refresh rate (Hz)">
+                    <NumberField
+                      aria-label="LVGL refresh rate in Hz"
+                      value={refreshHz}
+                      min={refresh.min}
+                      max={refresh.max}
+                      step={1}
+                      integer
+                      disabled={busy}
+                      onCommit={(v) => setRefreshHz(Math.max(refresh.min!, Math.min(refresh.max!, v)))}
+                    />
+                  </FormRow>
+                </FormGrid>
 
-          <ActionRow>
-            <Button size="sm" variant="primary" disabled={!devices.connected || busy || phase === 'running'} title={devices.connected ? 'Put the display on the board and draw on it' : 'Connect the board first'}
-              onClick={() => (phase === 'stopped' ? void startRender() : installAndStartTest())}>
-              <Play aria-hidden="true" />{phase === 'stopped' ? 'Resume' : 'Start test screen'}
-            </Button>
-            <Button size="sm" disabled={!devices.connected || busy || phase !== 'running'} onClick={() => void stopRender()}>
-              <Square aria-hidden="true" />Stop
-            </Button>
-          </ActionRow>
-              <DisplayPanel
-                key={screen.id}
-                device={screen}
-                devices={devices}
-                tools={<>
-                  <Button size="sm" disabled={!devices.connected || busy || !renderInstalled} onClick={() => void drawTestScreen()}>
-                    <Sparkles aria-hidden="true" />Redraw test
+                <ActionRow>
+                  <Button size="sm" variant="primary" disabled={!devices.connected || busy || phase === 'running'} title={devices.connected ? 'Put the display on the board and draw on it' : 'Connect the board first'}
+                    onClick={() => (phase === 'stopped' ? void startRender() : installAndStartTest())}>
+                    <Play aria-hidden="true" />{phase === 'stopped' ? 'Resume' : 'Start test screen'}
                   </Button>
-                  <Button size="sm" disabled={!devices.connected || busy || !renderInstalled} onClick={() => void resetRender()}>
-                    <RotateCcw aria-hidden="true" />Reset engine
+                  <Button size="sm" disabled={!devices.connected || busy || phase !== 'running'} onClick={() => void stopRender()}>
+                    <Square aria-hidden="true" />Stop
                   </Button>
-                </>}
-                onBeforeRemove={async () => { if (installedDisplay === screen.id && devices.connected) await resetEngine() }}
-              />
-            </>
-          )}
-        </Card>
-      </CardStack>
+                </ActionRow>
+                <DisplayPanel
+                  key={screen.id}
+                  device={screen}
+                  devices={devices}
+                  tools={<>
+                    <Button size="sm" disabled={!devices.connected || busy || !renderInstalled} onClick={() => void drawTestScreen()}>
+                      <Sparkles aria-hidden="true" />Redraw test
+                    </Button>
+                    <Button size="sm" disabled={!devices.connected || busy || !renderInstalled} onClick={() => void resetRender()}>
+                      <RotateCcw aria-hidden="true" />Reset engine
+                    </Button>
+                  </>}
+                  onBeforeRemove={async () => { if (installedDisplay === screen.id && devices.connected) await resetEngine() }}
+                />
+              </>
+            ) : null,
+        }}
+      />
     </PageShell>
   )
 }

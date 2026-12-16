@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Plus, RefreshCw, RotateCcw, Trash2, Zap } from 'lucide-react'
+import { ArrowDown, ArrowUp, Plus, RefreshCw, RotateCcw, Trash2 } from 'lucide-react'
 import { CommandError } from '@backend'
 import type { Services } from '@backend'
-import { ActionRow, Badge, Button, Card, CardStack, ChoiceField, FormRow, PageShell, PanelHeader, ScreenNote, Switch, TextField, errorText } from '@ui/components'
+import { ActionRow, Badge, Button, Card, CardStack, ChoiceField, FormRow, PageShell, ScreenNote, Switch, TextField, errorText } from '@ui/components'
 import type { Choice } from '@ui/components'
+import { JsonLayoutRenderer } from '@ui/framework'
+import type { LayoutNode } from '@ui/framework'
+import workspaceSpec from '../ui-specs/workspace.json'
 import type { DeviceInfo } from '../devices/devices'
 import { powerManagerRestartCalls } from '../devices/boardProfile'
 import type { useProject } from '../project/useProject'
@@ -98,13 +101,11 @@ export function PowerDisplayScreen({ project, services, board, devices, connecte
 
   return (
     <PageShell>
-      <CardStack>
-        <Card
-          title="Power manager"
-          icon={<Zap aria-hidden="true" />}
-          subhead="Keeps the board within its power budget, negotiates USB-PD, estimates the battery and responds to faults."
-          help="The project's power manager (STOP, then LAYOUT/RAIL to start, STOP to stop), with the board's limits and rails. Toggling while connected applies immediately; Write keeps it across restarts."
-          actions={(
+      <JsonLayoutRenderer
+        nodes={workspaceSpec.screens.power as unknown as readonly LayoutNode[]}
+        flags={{ powerManagerOn, canAddReading: added !== undefined }}
+        slots={{
+          'pm-actions': () => (
             <ActionRow inline>
               {connected && powerManagerOn && (
                 <Badge tone={liveRunning ? 'success' : 'neutral'} size="compact">
@@ -128,74 +129,74 @@ export function PowerDisplayScreen({ project, services, board, devices, connecte
                 </Button>
               )}
             </ActionRow>
-          )}
-        >
-          {connected && liveRunning !== undefined && liveRunning !== powerManagerOn && (
-            <ScreenNote>
-              {liveRunning ? 'Running on the board, but the project has none: Write stops it.' : 'Not running on the board yet: Write starts it.'}
-            </ScreenNote>
-          )}
-        </Card>
-      </CardStack>
-      {powerManagerOn && settings}
-      {added && (<>
-        <PanelHeader className="ui-page-section-head" title="Live power display">
-          <ActionRow inline>
-            <Button size="sm" onClick={() => set([...readings, added])}>
-              <Plus aria-hidden="true" />Add reading
-            </Button>
-            <Button size="sm" disabled={own === undefined} title="Restore default readings from the board profile" onClick={() => project.edit((p) => {
-              const { powerDisplay: _dropped, ...rest } = p
-              return rest
-            })}>
-              <RotateCcw aria-hidden="true" />Reset to default
-            </Button>
-          </ActionRow>
-        </PanelHeader>
-        <CardStack>
-          {readings.map((reading, i) => {
-            const command = commandOf(services.catalog, devices, reading.read)
-            const fields = answerFields(command)
-            const spec = valueSpec(command, reading.field)
-            const args = command?.read?.args
-            const source = reading.read.kind === 'device' ? devices.find((d) => d.id === (reading.read as { device: number }).device) : undefined
-            return (
-              <Card key={i} title={reading.name || 'Reading'} actions={(
-                <span className="power-display-row-actions">
-                  <span className="power-display-now" title="Current value">{connected ? showValue(values[i], spec) : 'offline'}</span>
-                  <Button size="icon-sm" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp aria-hidden="true" /></Button>
-                  <Button size="icon-sm" aria-label="Move down" disabled={i === readings.length - 1} onClick={() => move(i, 1)}><ArrowDown aria-hidden="true" /></Button>
-                  <Button size="icon-sm" variant="danger" aria-label="Remove reading" onClick={() => set(readings.filter((_, j) => j !== i))}><Trash2 aria-hidden="true" /></Button>
-                </span>
-              )}>
-                <FormRow label="Name" note="Readings sharing the same name are grouped together.">
-                  <TextField aria-label="Name" value={reading.name} onChange={(event) => change(i, { name: event.target.value }, `power-name:${i}`)} />
-                </FormRow>
-                <FormRow label="Source" note={command?.description}>
-                  <ChoiceField<string> aria-label="Source" value={readKey(reading.read)} choices={choices} unavailableLabel={() => 'Unavailable command'}
-                    onChange={(key) => {
-                      if (key === readKey(reading.read)) return
-                      const found = commands.find((c) => readKey(c.read) === key)
-                      const fields = answerFields(commandOf(services.catalog, devices, found?.read ?? reading.read))
-                      if (found) change(i, { read: found.read, args: undefined, field: (fields.find((f) => f.unit) ?? fields[0])?.id })
-                    }} />
-                </FormRow>
-                {args && args.fields.length > 0 && (
-                  <FieldsForm layout={args} values={reading.args ?? {}} context={{ devices, board, ...(source ? { own: source } : {}) }}
-                    onChange={(next) => change(i, { args: next }, `power-args:${i}`)} />
-                )}
-                {fields.length > 0 && (
-                  <FormRow label="Field" note="Which value from the command response to display.">
-                    <ChoiceField<string> aria-label="Field" value={reading.field} placeholder="Choose field" choices={fields.filter((f) => f.type !== 'bitmask').map((f) => ({ value: f.id, label: `${f.label}${f.unit ? ` (${f.unit})` : ''}`, ...(f.description ? { description: f.description } : {}) }))}
-                      onChange={(field) => change(i, { field })} />
-                  </FormRow>
-                )}
-                <Switch checked={reading.main ?? false} label="Show in compact view" onChange={(main) => change(i, { main: main || undefined })} />
-              </Card>
-            )
-          })}
-        </CardStack>
-      </>)}
+          ),
+          'pm-mismatch': () =>
+            connected && liveRunning !== undefined && liveRunning !== powerManagerOn ? (
+              <ScreenNote>
+                {liveRunning ? 'Running on the board, but the project has none: Write stops it.' : 'Not running on the board yet: Write starts it.'}
+              </ScreenNote>
+            ) : null,
+          'pm-settings': () => settings ?? null,
+          'live-actions': () => (
+            <ActionRow inline>
+              <Button size="sm" onClick={() => added && set([...readings, added])}>
+                <Plus aria-hidden="true" />Add reading
+              </Button>
+              <Button size="sm" disabled={own === undefined} title="Restore default readings from the board profile" onClick={() => project.edit((p) => {
+                const { powerDisplay: _dropped, ...rest } = p
+                return rest
+              })}>
+                <RotateCcw aria-hidden="true" />Reset to default
+              </Button>
+            </ActionRow>
+          ),
+          'live-readings': () => (
+            <CardStack>
+              {readings.map((reading, i) => {
+                const command = commandOf(services.catalog, devices, reading.read)
+                const fields = answerFields(command)
+                const spec = valueSpec(command, reading.field)
+                const args = command?.read?.args
+                const source = reading.read.kind === 'device' ? devices.find((d) => d.id === (reading.read as { device: number }).device) : undefined
+                return (
+                  <Card key={i} title={reading.name || 'Reading'} actions={(
+                    <span className="power-display-row-actions">
+                      <span className="power-display-now" title="Current value">{connected ? showValue(values[i], spec) : 'offline'}</span>
+                      <Button size="icon-sm" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp aria-hidden="true" /></Button>
+                      <Button size="icon-sm" aria-label="Move down" disabled={i === readings.length - 1} onClick={() => move(i, 1)}><ArrowDown aria-hidden="true" /></Button>
+                      <Button size="icon-sm" variant="danger" aria-label="Remove reading" onClick={() => set(readings.filter((_, j) => j !== i))}><Trash2 aria-hidden="true" /></Button>
+                    </span>
+                  )}>
+                    <FormRow label="Name" note="Readings sharing the same name are grouped together.">
+                      <TextField aria-label="Name" value={reading.name} onChange={(event) => change(i, { name: event.target.value }, `power-name:${i}`)} />
+                    </FormRow>
+                    <FormRow label="Source" note={command?.description}>
+                      <ChoiceField<string> aria-label="Source" value={readKey(reading.read)} choices={choices} unavailableLabel={() => 'Unavailable command'}
+                        onChange={(key) => {
+                          if (key === readKey(reading.read)) return
+                          const found = commands.find((c) => readKey(c.read) === key)
+                          const fields = answerFields(commandOf(services.catalog, devices, found?.read ?? reading.read))
+                          if (found) change(i, { read: found.read, args: undefined, field: (fields.find((f) => f.unit) ?? fields[0])?.id })
+                        }} />
+                    </FormRow>
+                    {args && args.fields.length > 0 && (
+                      <FieldsForm layout={args} values={reading.args ?? {}} context={{ devices, board, ...(source ? { own: source } : {}) }}
+                        onChange={(next) => change(i, { args: next }, `power-args:${i}`)} />
+                    )}
+                    {fields.length > 0 && (
+                      <FormRow label="Field" note="Which value from the command response to display.">
+                        <ChoiceField<string> aria-label="Field" value={reading.field} placeholder="Choose field" choices={fields.filter((f) => f.type !== 'bitmask').map((f) => ({ value: f.id, label: `${f.label}${f.unit ? ` (${f.unit})` : ''}`, ...(f.description ? { description: f.description } : {}) }))}
+                          onChange={(field) => change(i, { field })} />
+                      </FormRow>
+                    )}
+                    <Switch checked={reading.main ?? false} label="Show in compact view" onChange={(main) => change(i, { main: main || undefined })} />
+                  </Card>
+                )
+              })}
+            </CardStack>
+          ),
+        }}
+      />
     </PageShell>
   )
 }

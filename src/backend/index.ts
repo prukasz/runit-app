@@ -10,7 +10,7 @@
  *   session       the commands, the link that keeps itself connected, the catalog's commands, the board's sessions, the watches,
  *                 the dead-man, the records, the errors kept for a user
  */
-export { getRuntimeBundle, initRuntimeBundle, onRuntimeBundleChange, setRuntimeBundle } from './bundle'
+export { getRuntimeBundle, initRuntimeBundle, onRuntimeBundleChange, packRuntimeBundle, setRuntimeBundle, unpackRuntimeBundle } from './bundle'
 export type { ActiveBundle, RuntimeBundlePayload } from './bundle'
 export { firmwareConst, firmwareField, firmwareString, firmwareStruct, getFirmware } from '@engine/generated/firmware'
 export type { ExprOpSpec, FirmwareSpec, LvglSpec, ObjWidthSpec, StructDef, StructField, StructFieldType } from '@engine/generated/firmware'

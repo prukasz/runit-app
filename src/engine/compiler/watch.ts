@@ -1,3 +1,4 @@
+import { firmwareConst } from '../generated/firmware'
 import { DEFAULT_LIMITS } from '../wire'
 import type { VmLimits } from '../wire'
 import type { CompileResult } from './compile'
@@ -27,8 +28,8 @@ export interface WatchPlan {
   readonly dropped: number
 }
 
-/** How deep the board follows PTR children (`vm_sub.h`). */
-const FOLLOW_DEPTH = 8
+/** How deep the board follows PTR children (`SUB_MAX_DEPTH` in `vm_sub.c`, from `firmware.json`). */
+const FOLLOW_DEPTH = firmwareConst('VM_SUB_MAX_DEPTH')
 
 export const watchPlan = (result: CompileResult, limits: VmLimits = DEFAULT_LIMITS): WatchPlan => {
   const ir = result.ir

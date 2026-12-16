@@ -4,13 +4,14 @@ import type { BlockType, Category, Variant } from '@engine'
 import { bestMatch, matchesSearch, PaletteSearch, PaletteSectionHeader, TreeSlab } from '@ui/components'
 import { encodePlacement, hasMatchingDevice } from './useBlocks'
 import type { BlocksState, Placement } from './useBlocks'
+import workspaceSpec from '../ui-specs/workspace.json'
 import './Blocks.css'
 
 /** Data type of a palette drag: what it places (`encodePlacement`: `periodic`, `io#set_level`). */
 export const BLOCK_DRAG_TYPE = 'application/x-runit-block'
 
-const CATEGORY_TITLES: Readonly<Record<Category, string>> = { flow: 'Flow', logic: 'Logic', data: 'Data', time: 'Time', device: 'Devices', system: 'System' }
-const CATEGORY_ORDER: readonly Category[] = ['flow', 'data', 'logic', 'time', 'device', 'system']
+const CATEGORY_TITLES = workspaceSpec.blockCategories.titles as Readonly<Record<Category, string>>
+const CATEGORY_ORDER = workspaceSpec.blockCategories.order as readonly Category[]
 
 /** How an operation of a device block acts: a reading (every pass, values to the outputs), once per enable, or a setting. */
 const kindOf = (variant: Variant): { readonly kind: 'read' | 'edge' | 'change'; readonly text: string } =>
