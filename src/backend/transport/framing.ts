@@ -6,6 +6,9 @@ import type { LinkDefinitions } from '../definitions'
  * the firmware's (`ble_frag`). A raw characteristic carries a whole item per notification and needs none of this.
  */
 
+/** The longest value of a GATT attribute (BLE Core spec): the largest packet one write carries. */
+export const ATT_VALUE_MAX = 512
+
 /** The packets of a frame; each is at most `packetBytes` long, its header byte included. */
 export const fragment = (defs: LinkDefinitions, frame: Uint8Array, packetBytes: number): Uint8Array[] => {
   if (!Number.isInteger(packetBytes) || packetBytes < 2) throw new RangeError(`A packet of ${packetBytes} bytes cannot carry data.`)

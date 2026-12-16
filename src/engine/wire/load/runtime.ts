@@ -79,12 +79,13 @@ export class TelemetryReader {
    * telemetry frame (another op) or it is cut short.
    */
   read(frame: Uint8Array): TelemetryUpdate | undefined {
-    if (frame.length < 2) return undefined
-    const op = frame[0]
-    const count = frame[1]!
+    const frameHdr = decodeStruct('vm_sub_frame_hdr', frame, 0)
+    if (!frameHdr) return undefined
+    const op = Number(frameHdr.op)
+    const count = Number(frameHdr.count)
     const values: TelemetryValue[] = []
     const objects: TelemetryObject[] = []
-    let at = 2
+    let at = structSize('vm_sub_frame_hdr')
     if (op === this.defs.ops.setData) {
       const dataHead = structSize('vm_wire_data_t')
       for (let i = 0; i < count; i++) {

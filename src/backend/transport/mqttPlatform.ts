@@ -1,76 +1,42 @@
-import { firmwareConst, firmwareString } from '@engine/generated/firmware'
+import { structOffset } from '../catalog/structCodec'
 import type { LinkDefinitions } from '../definitions'
-import { ATT_VALUE_MAX } from '../session/link'
-import { fragment, Reassembler } from './framing'
+import {
+  mqttLogsTopic,
+  mqttMac,
+  mqttSessionTopic,
+  mqttTelemetryTopic,
+  randomSessionId,
+} from '../protocol/mqtt'
+import { ATT_VALUE_MAX, fragment, Reassembler } from './framing'
 import type { MqttClient } from './mqttClient'
 import type { BleChannel, BleDeviceRef, BlePlatform, OpenHandlers, OpenSpec } from './types'
+
+export {
+  MQTT_PROVIDER_IDS,
+  MQTT_PROVIDER_OPS,
+  MQTT_TOPIC_WIRE_SIZE,
+  mqttBridgeTopic,
+  mqttLogsTopic,
+  mqttMac,
+  mqttSessionFilter,
+  mqttSessionTopic,
+  mqttTelemetryTopic,
+  randomSessionId,
+} from '../protocol/mqtt'
+export { SwitchablePlatform } from './switchablePlatform'
+export type { TransportKind } from './switchablePlatform'
 
 /*
  * `BlePlatform` implementation over MQTT (`MqttClient`), so `RunitLink`, `Services`, `Watches`, `ErrorLog` and every screen
  * work identically over MQTT as they do over BLE.
  *
- * Topic convention (matching firmware `runit_ids.h` and `sys_mqtt_link.c`; `{mac}` is the board's Bluetooth address, 12
- * lower-case hex digits, so a board's topics hold no name that can be changed or clash):
- *   - Session (bidirectional, whole runIT frames): `runit/session/{mac}/{sid}`, `{sid}` random per connection of the app: the
- *     board listens on `runit/session/{mac}/+` and answers on the sub-topic the request came from, so two apps never meet
- *   - Raw logs (board -> app):                     `runit/logs/{mac}`
- *   - Raw telemetry (board -> app):                `runit/telemetry/{mac}`
- *   - Board-to-board bridge:                       `runit/bridge/{mac}`
- *
  * Because `RunitLink` speaks BLE-fragmented packets on `defs.gatt.session` while `provider_mqtt` publishes whole runIT
  * frames directly on MQTT, `MqttPlatform` reassembles outgoing fragments before PUBLISH and fragments incoming PUBLISHes
- * before handing them to `handlers.onPacket`. Self-echo is dropped by comparing `cmd_hdr_t.src` (byte 1) against the client's
+ * before handing them to `handlers.onPacket`. Self-echo is dropped by comparing `cmd_hdr_t.src` against the client's
  * source ID (`0xF0..0xFC`).
  */
 
-const MAC_DIGITS = 12
-
-/** A board's Bluetooth address (`AA:BB:CC:DD:EE:FF`, with `-` or none) as its topics write it (12 lower-case hex digits); undefined when it is not one. */
-export const mqttMac = (address: string | undefined): string | undefined => {
-  const digits = (address ?? '').replace(/[:-]/g, '').trim().toLowerCase()
-  return digits.length === MAC_DIGITS && /^[0-9a-f]+$/.test(digits) ? digits : undefined
-}
-
-/** A random id for one connection of the app (the last level of its session topic): 8 lower-case hex digits. */
-export const randomSessionId = (): string => {
-  const bytes = new Uint8Array(4)
-  crypto.getRandomValues(bytes)
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
-}
-
-const formatTopic = (templateName: string, mac: string): string => firmwareString(templateName).replace('%s', mac)
-
-/** What a board listens on for its sessions (`RUNIT_MQTT_TOPIC_SESSION` in `runit_ids.h`). */
-export const mqttSessionFilter = (mac: string): string => formatTopic('RUNIT_MQTT_TOPIC_SESSION', mac)
-
-/** One session of an app with a board (`RUNIT_MQTT_TOPIC_SESSION` with `+` replaced by `{sid}`). */
-export const mqttSessionTopic = (mac: string, sid: string): string => mqttSessionFilter(mac).replace(/\+$/, sid)
-
-/** Raw logs topic for a board (`RUNIT_MQTT_TOPIC_LOGS` in `runit_ids.h`). */
-export const mqttLogsTopic = (mac: string): string => formatTopic('RUNIT_MQTT_TOPIC_LOGS', mac)
-
-/** Raw telemetry topic for a board (`RUNIT_MQTT_TOPIC_TELEMETRY` in `runit_ids.h`). */
-export const mqttTelemetryTopic = (mac: string): string => formatTopic('RUNIT_MQTT_TOPIC_TELEMETRY', mac)
-
-/** Board-to-board bridge topic for a board (`RUNIT_MQTT_TOPIC_BRIDGE` in `runit_ids.h`). */
-export const mqttBridgeTopic = (mac: string): string => formatTopic('RUNIT_MQTT_TOPIC_BRIDGE', mac)
-
-/** Fixed system MQTT provider IDs from `runit_ids.h` (`firmware.json`). */
-export const MQTT_PROVIDER_IDS = {
-  session: firmwareConst('RUNIT_PROVIDER_MQTT'),
-  logs: firmwareConst('RUNIT_PROVIDER_MQTT_LOGS'),
-  telemetry: firmwareConst('RUNIT_PROVIDER_MQTT_TELEMETRY'),
-  bridge: firmwareConst('RUNIT_PROVIDER_MQTT_BRIDGE'),
-} as const
-
-/** MQTT provider own-op codes from `provider_mqtt.h` (`firmware.json`). */
-export const MQTT_PROVIDER_OPS = {
-  pubTopic: firmwareConst('PROVIDER_MQTT_OP_PUB_TOPIC'),
-  subTopic: firmwareConst('PROVIDER_MQTT_OP_SUB_TOPIC'),
-} as const
-
-/** `PROVIDER_MQTT_TOPIC_MAX` (`provider_mqtt_topic_t`, from `firmware.json`): NUL-padded fixed topic field width on the wire. */
-export const MQTT_TOPIC_WIRE_SIZE = firmwareConst('PROVIDER_MQTT_TOPIC_MAX')
+const FRAME_SRC_OFFSET = structOffset('cmd_hdr_t', 'src')
 
 export interface MqttPlatformOptions {
   /** Optional hook called by `open()` when the broker is not connected yet (auto-connects before opening the session). */
@@ -139,7 +105,7 @@ export class MqttPlatform implements BlePlatform {
     try {
       unsubs.push(await this.client.subscribe(sessionTopic, (_topic, payload) => {
         if (closed || payload.length < this.defs.frameHead) return
-        const src = payload[1]!
+        const src = payload[FRAME_SRC_OFFSET]!
         // Drop our own frames echoed back by the MQTT 3.1.1 broker on the session topic.
         if (clientSrc !== undefined) {
           if (src === clientSrc) return
@@ -172,7 +138,7 @@ export class MqttPlatform implements BlePlatform {
         const res = reassembler.push(packet)
         if (!res) return
         if ('dropped' in res) throw new Error(`MQTT TX framing error: ${res.dropped}`)
-        if (res.frame.length >= this.defs.frameHead) clientSrc = res.frame[1]!
+        if (res.frame.length >= this.defs.frameHead) clientSrc = res.frame[FRAME_SRC_OFFSET]!
         await this.client.publish(sessionTopic, res.frame)
       },
       close: async () => {
@@ -182,48 +148,5 @@ export class MqttPlatform implements BlePlatform {
         await cleanup()
       },
     }
-  }
-}
-
-export type TransportKind = 'ble' | 'mqtt'
-
-/**
- * Delegates `BlePlatform` calls to whichever transport (`ble` or `mqtt`) is currently selected,
- * keeping one stable `RunitLink` instance across the whole app.
- */
-export class SwitchablePlatform implements BlePlatform {
-  private _mode: TransportKind = 'ble'
-
-  constructor(
-    readonly ble: BlePlatform,
-    readonly mqtt: BlePlatform,
-  ) {}
-
-  get mode(): TransportKind {
-    return this._mode
-  }
-
-  setMode(mode: TransportKind): void {
-    this._mode = mode
-  }
-
-  private get active(): BlePlatform {
-    return this._mode === 'mqtt' ? this.mqtt : this.ble
-  }
-
-  get available(): boolean {
-    return this.active.available
-  }
-
-  requestDevice(): Promise<BleDeviceRef> {
-    return this.active.requestDevice()
-  }
-
-  knownDevices(): Promise<readonly BleDeviceRef[]> {
-    return this.active.knownDevices()
-  }
-
-  open(device: BleDeviceRef, spec: OpenSpec, handlers: OpenHandlers): Promise<BleChannel> {
-    return this.active.open(device, spec, handlers)
   }
 }

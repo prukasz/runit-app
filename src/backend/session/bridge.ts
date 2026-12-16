@@ -1,19 +1,31 @@
 import { firmwareConst } from '@engine/generated/firmware'
 import type { ServiceCatalog } from '../catalog/services'
-import { decodeStruct, structSize } from '../catalog/structCodec'
+import { decodeStruct, structOffset, structSize } from '../catalog/structCodec'
 import { bundledEnumValue, bundledLimit } from '../definitions'
-import type { LinkDefinitions } from '../definitions'
 import { createDeviceCall, createProviderCall, lifecycleOf, PROVIDER_COMMANDS, serviceCall } from '../protocol/calls'
 import { decodeFrame, encodeFrame, encodeHello, requestFrame } from '../protocol/frame'
 import { WATCH_COMMANDS } from '../protocol/watches'
-import { fragment, Reassembler } from '../transport/framing'
+import { ATT_VALUE_MAX, fragment, Reassembler } from '../transport/framing'
 import type { BleChannel, BleDeviceRef, BlePlatform, OpenHandlers, OpenSpec } from '../transport/types'
+import { bleLinkFrames, BRIDGE_BLE_PROVIDER, linksRecordId, parseBleAddr } from './bleScan'
+import type { BleBoardLink } from './bleScan'
 import { CommandError } from './commands'
-import { ATT_VALUE_MAX } from './link'
 import type { RunitLink } from './link'
 import { removeRecord, storeRecord } from './records'
 import { Services } from './services'
 import { SESSION_COMMANDS, Sessions } from './sessions'
+
+export {
+  bleLinkFrames,
+  bleScanRead,
+  bleScanStart,
+  BRIDGE_BLE_PROVIDER,
+  decodeBleScan,
+  formatBleAddr,
+  linksRecordId,
+  parseBleAddr,
+} from './bleScan'
+export type { BleBoardLink, ScannedBleBoard } from './bleScan'
 
 /*
  * The link to a board behind the one this app is connected to (the master), wired over a UART of the master's or wireless over
@@ -38,107 +50,11 @@ export const bridgeDevice = (uart: number): number => BRIDGE_DEVICE + 1 - uart
 export const UART_PROVIDER_BASE = firmwareConst('UART_PROVIDER_BASE')
 /** The provider id of the master's bridge/slave UART on controller `uart` (`UART_PROVIDER_BASE + bridgeDevice(uart)`). */
 export const bridgeUartProvider = (uart: number): number => UART_PROVIDER_BASE + bridgeDevice(uart)
-/** The provider id of the master's outgoing BLE central link to a slave board (`RUNIT_PROVIDER_BLE_BRIDGE + 1`, reserved slot `0x07`). */
-export const BRIDGE_BLE_PROVIDER = firmwareConst('RUNIT_PROVIDER_BLE_BRIDGE') + 1
-
-/** The master's outgoing BLE central link to a slave board: persisted in `SYS_ACTIONS_ID_LINKS` so master reconnects after reset. */
-export interface BleBoardLink {
-  /** Peer BLE MAC address as `AA:BB:CC:DD:EE:FF` (human MSB-first order). */
-  readonly addr: string
-  /** NimBLE address type (0 = public, 1 = random). */
-  readonly addrType: number
-  /** Advertising name seen during scan, optional. */
-  readonly name?: string
-  /** The slave session's dead-man (`deadman_ms`, sys_session.md); absent or 0: none. */
-  readonly deadmanMs?: number
-  /** Its end is a safety event (`SYS_SESSION_SAFETY`). */
-  readonly safety?: boolean
-}
 
 /** Which transport links the master to its slave board. */
 export type RemoteTarget =
   | { readonly kind: 'uart'; readonly wire: BridgeWire }
   | { readonly kind: 'ble'; readonly link: BleBoardLink }
-
-/** One runIT board discovered by the master's BLE central scanner (`BLE SCAN_RESULTS`). */
-export interface ScannedBleBoard {
-  readonly addr: string
-  readonly addrType: number
-  readonly rssi: number
-  readonly name: string
-}
-
-/** Formats 6 little-endian NimBLE MAC bytes as human-readable `AA:BB:CC:DD:EE:FF`. */
-export const formatBleAddr = (le: Uint8Array): string => {
-  if (le.length !== 6) throw new RangeError(`BLE address needs 6 bytes, got ${le.length}`)
-  const parts: string[] = []
-  for (let i = 5; i >= 0; i--) parts.push(le[i]!.toString(16).toUpperCase().padStart(2, '0'))
-  return parts.join(':')
-}
-
-/** Parses `AA:BB:CC:DD:EE:FF` into 6 little-endian NimBLE MAC bytes. */
-export const parseBleAddr = (mac: string): Uint8Array => {
-  const parts = mac.trim().split(/[:-]/)
-  if (parts.length !== 6 || parts.some((p) => !/^[0-9a-fA-F]{2}$/.test(p))) {
-    throw new RangeError(`Invalid BLE address: ${mac}`)
-  }
-  const out = new Uint8Array(6)
-  for (let i = 0; i < 6; i++) out[5 - i] = parseInt(parts[i]!, 16)
-  return out
-}
-
-/** Decodes `BLE SCAN_RESULTS`: `[u8 scanning][u8 count]` + `count * sys_ble_scan_row_t` (layout from `firmware.json`). */
-export const decodeBleScan = (data: Uint8Array): { readonly scanning: boolean; readonly devices: readonly ScannedBleBoard[] } => {
-  if (data.length < 2) return { scanning: false, devices: [] }
-  const scanning = data[0]! !== 0
-  const count = data[1]!
-  const rowSize = structSize('sys_ble_scan_row_t')
-  const devices: ScannedBleBoard[] = []
-  for (let i = 0; i < count && 2 + (i + 1) * rowSize <= data.length; i++) {
-    const row = decodeStruct('sys_ble_scan_row_t', data, 2 + i * rowSize)
-    if (!row) break
-    const addrType = row.addr_type as number
-    const addr = formatBleAddr(row.addr as Uint8Array)
-    const rssi = row.rssi as number
-    const name = String(row.name ?? '').trim()
-    devices.push({ addr, addrType, rssi, name: name || 'runit' })
-  }
-  devices.sort((a, b) => b.rssi - a.rssi)
-  return { scanning, devices }
-}
-
-/** Starts a non-blocking BLE scan on the board for nearby runIT boards. */
-export const bleScanStart = async (services: Services, durationMs = 3000): Promise<void> => {
-  await services.call('BLE', 'SCAN', { duration_ms: durationMs }, { side: 'write', label: 'BLE SCAN' })
-}
-
-/** Reads the current BLE scan state and discovered runIT boards. */
-export const bleScanRead = async (services: Services): Promise<{ readonly scanning: boolean; readonly devices: readonly ScannedBleBoard[] }> => {
-  const { data } = await services.call('BLE', 'SCAN_RESULTS', undefined, { side: 'read', label: 'BLE SCAN_RESULTS' })
-  return decodeBleScan(data)
-}
-
-/** Settings record ID storing the master's BLE central link (`SYS_ACTIONS_ID_LINKS`). */
-export const linksRecordId = (): number => bundledEnumValue('settings_record', 'SYS_ACTIONS_ID_LINKS')
-
-/** The frames stored in `SYS_ACTIONS_ID_LINKS` to restore a BLE slave link automatically at every master boot. */
-export const bleLinkFrames = (defs: LinkDefinitions, catalog: ServiceCatalog, link: BleBoardLink): Uint8Array[] => {
-  const create = createProviderCall(catalog, BRIDGE_BLE_PROVIDER, 'ble_central', {
-    addr_type: link.addrType,
-    addr: parseBleAddr(link.addr),
-    svc: defs.gatt.service,
-    chr: defs.gatt.session,
-    telem: defs.gatt.telemetry,
-    rx_flags: bundledEnumValue('cmd_send_flag', 'CMD_SEND_NOWAIT'),
-  })
-  const attach = serviceCall(catalog, 'SESSION', 'ATTACH', {
-    provider: BRIDGE_BLE_PROVIDER,
-    flags: bundledEnumValue('session_flag', 'SYS_SESSION_SLAVE') | (link.safety ? bundledEnumValue('session_flag', 'SYS_SESSION_SAFETY') : 0),
-    deadman_ms: link.deadmanMs ?? 0,
-    modules: new Uint8Array(0),
-  }, 'write')
-  return [requestFrame(create.request), requestFrame(attach.request)]
-}
 
 /** Resolves the UART controller device entry in `catalog` (all ESP models share wire type_id 0x004D and 16 B config). */
 const uartDeviceType = (catalog: ServiceCatalog) =>
@@ -168,6 +84,11 @@ export const REMOTE_BOARD: BleDeviceRef = { id: 'bridge', name: 'Remote board' }
 /** Offset applied to proxied remote watch IDs so they never collide with master's `sys_watch_client` slots (`1..SYS_WATCH_CLIENT_MAX`). */
 const PROXY_WATCH_ID_OFFSET = Math.max(64, bundledLimit('SYS_WATCH_CLIENT_MAX') + 1)
 const PROXY_WATCH_ID_SPAN = 255 - PROXY_WATCH_ID_OFFSET
+
+const WATCH_HDR_SIZE = structSize('sys_watch_entry_hdr')
+const WATCH_OWNER_OFF = structOffset('sys_watch_entry_hdr', 'owner')
+const WATCH_ID_OFF = structOffset('sys_watch_entry_hdr', 'id')
+const SERVICE_FRAME_HDR_SIZE = structSize('cmd_service_frame_hdr')
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -342,12 +263,12 @@ export class ProxyPlatform implements BlePlatform {
     // Relay PUSH streams originating from `boardId` that master forwards up over BLE.
     const offStream = this.master.onStream((sf) => {
       if (closed || sf.src !== boardId) return
-      if (sf.name === 'watches' && sf.data.length >= 3) {
-        const rawId = sf.data[1]!
+      if (sf.name === 'watches' && sf.data.length >= WATCH_HDR_SIZE) {
+        const rawId = sf.data[WATCH_ID_OFF]!
         if (rawId <= PROXY_WATCH_ID_OFFSET) return
         const copy = sf.data.slice()
-        copy[0] = clientId
-        copy[1] = rawId - PROXY_WATCH_ID_OFFSET
+        copy[WATCH_OWNER_OFF] = clientId
+        copy[WATCH_ID_OFF] = rawId - PROXY_WATCH_ID_OFFSET
         const raw = encodeFrame(defs, { kind: defs.kind.push, flags: sf.urgent ? defs.flags.urgent : 0, src: boardId, key: sf.key, seq: sf.seq ?? 0 }, copy)
         this.packets++
         handlers.onPacket(defs.gatt.telemetry, raw)
@@ -367,18 +288,28 @@ export class ProxyPlatform implements BlePlatform {
     const shiftWatchId = (id: number): number => ((id - 1) % PROXY_WATCH_ID_SPAN) + 1 + PROXY_WATCH_ID_OFFSET
     const opOf = (service: string, command: string) => this.catalog.command(this.catalog.service(service), command).op
     const bye = opOf('SYS', 'BYE')
-    // The requests whose first argument is the caller's watch id (`id`, WATCH ADD and REMOVE).
-    const watchIdOps = [opOf(WATCH_COMMANDS.service, WATCH_COMMANDS.add), opOf(WATCH_COMMANDS.service, WATCH_COMMANDS.remove)]
+    const watchEntry = this.catalog.service(WATCH_COMMANDS.service)
+    const watchIdOffsetByOp = new Map<number, number>()
+    for (const cmdName of [WATCH_COMMANDS.add, WATCH_COMMANDS.remove]) {
+      const cmd = this.catalog.command(watchEntry, cmdName)
+      const idField = cmd.write?.args?.fields.find((f) => f.id === WATCH_COMMANDS.id)
+      if (idField) watchIdOffsetByOp.set(cmd.op, SERVICE_FRAME_HDR_SIZE + idField.offset)
+    }
 
     const forwardRequest = async (key: number, seq: number, body: Uint8Array) => {
       // Never forward SYS BYE over master's slave session: that would end master's session with the slave!
-      if (key === defs.keys.sys && body[0] === defs.dir.write && body[1] === bye) {
+      const bodyHdr = decodeStruct('cmd_service_body_hdr', body, 0)
+      if (key === defs.keys.sys && bodyHdr && Number(bodyHdr.dir) === defs.dir.write && Number(bodyHdr.op) === bye) {
         deliverSession(encodeFrame(defs, { kind: defs.kind.answer, src: boardId, key, seq }, new Uint8Array(0)))
         return
       }
       const inner = requestFrame({ key, body })
-      if (key === defs.keys.watch && inner.length >= 4 && inner[1] === defs.dir.write && watchIdOps.includes(inner[2]!)) {
-        inner[3] = shiftWatchId(inner[3]!)
+      const innerHdr = decodeStruct('cmd_service_frame_hdr', inner, 0)
+      if (key === defs.keys.watch && innerHdr && Number(innerHdr.dir) === defs.dir.write) {
+        const idAt = watchIdOffsetByOp.get(Number(innerHdr.op))
+        if (idAt !== undefined && idAt < inner.length) {
+          inner[idAt] = shiftWatchId(inner[idAt]!)
+        }
       }
       const forward = serviceCall(this.catalog, SESSION_COMMANDS.service, SESSION_COMMANDS.forward, { [SESSION_COMMANDS.boardId]: boardId, [SESSION_COMMANDS.request]: inner }, 'write')
       try {
