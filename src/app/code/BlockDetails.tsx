@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link2, Minus, Plus, X } from 'lucide-react'
-import { draftForVariable, flattenVariables, toPath, variantOf } from '@engine'
+import { Check, Link2, Minus, Plus, Search, X } from 'lucide-react'
+import { draftForVariable, flattenVariables, outputKey, toPath, variantOf } from '@engine'
 import type { BlockInstance, BlockType, Field, FieldValue, ObjectPath, PathStep, Source } from '@engine'
-import { onboardActions } from '@backend'
-import { Button, Card, CardStack, ChoiceField, FieldError, FormRow, LinkPicker, NumberField, PanelHeader, SegmentedSwitch, Switch, TextField, TypeLead } from '@ui/components'
+import { MQTT_TOPIC_WIRE_SIZE, onboardActions } from '@backend'
+import { Badge, Button, Card, CardStack, ChoiceField, FieldError, FormRow, LinkPicker, NumberField, PanelHeader, SegmentedSwitch, Switch, TextField, TypeLead } from '@ui/components'
 import type { Choice, LinkChoice } from '@ui/components'
 import { ErrorsCard } from '../console/ErrorView'
 import { devicePins, pinChoiceLabel, pinHint } from '../devices/devices'
+import { liveTreeSummary, useLive } from '../run/live'
+import type { LiveTreeNode } from '../run/live'
+import { findMqttChannelsByTopic, mqttChannelLabel, mqttTopicError } from '../settings/mqttChannels'
 import { blockDiagnostics, connect, disconnect, groupCount, isBlockTarget, pinsOf, pointerOptions, sourceLabel, withGroupCount } from './blocks'
 import type { PinTarget } from './blocks'
 import { ExpressionEditor } from './ExpressionEditor'
@@ -85,6 +88,8 @@ function FieldInput({ field, block, blocks, onChange }: { field: Field; block: B
     case 'screen':
       // A screen by its name; one removed from the project is said so, never by its ID.
       return choose(blocks.ctx.screens.map((s) => ({ value: String(s.id), label: s.name })), undefined, () => 'A removed screen')
+    case 'mqtt_channel':
+      return <MqttChannelField field={field} block={block} blocks={blocks} onChange={onChange} />
     case 'string':
       return <TextField aria-label={field.alias} value={typeof value === 'string' ? value : ''} onChange={(event) => onChange(event.target.value || undefined)} />
     default:
@@ -96,6 +101,203 @@ function FieldInput({ field, block, blocks, onChange }: { field: Field; block: B
       <NumberField aria-label={field.alias} integer={integer} min={field.min} max={field.max} value={typeof value === 'number' ? value : typeof field.default === 'number' ? field.default : undefined} placeholder={field.min !== undefined ? `${field.min} or more` : 'A number'} onCommit={(n) => onChange(n)} />
       {field.unit && <span className="block-unit">{field.unit}</span>}
     </span>
+  )
+}
+
+/** Setting editor for an MQTT channel: pick an existing channel, or search/create by topic inline without leaving Code. */
+function MqttChannelField({ field, block, blocks, onChange }: {
+  field: Field
+  block: BlockInstance
+  blocks: BlocksState
+  onChange: (value: FieldValue | undefined) => void
+}) {
+  const direction: 'pub' | 'sub' = block.type === 'mqtt_recv' ? 'sub' : 'pub'
+  const channels = blocks.ctx.mqttChannels ?? []
+  const rawChannels = blocks.mqttChannelsRaw
+  const value = block.values?.[field.id]
+  const [open, setOpen] = useState(channels.length === 0)
+  const [topic, setTopic] = useState('')
+  const [name, setName] = useState('')
+  const [createErr, setCreateErr] = useState<string>()
+
+  useEffect(() => {
+    setOpen(channels.length === 0)
+    setTopic('')
+    setName('')
+    setCreateErr(undefined)
+  }, [block.id])
+
+  const lookup = findMqttChannelsByTopic(rawChannels, topic, direction, blocks.providerNames)
+  const trimmed = topic.trim()
+  const topicProblem = trimmed ? mqttTopicError(trimmed, direction) : undefined
+
+  const finish = (id: number | undefined) => {
+    if (id === undefined) {
+      setCreateErr('No free provider IDs left for a new MQTT channel.')
+      return
+    }
+    setTopic('')
+    setName('')
+    setCreateErr(undefined)
+    setOpen(false)
+  }
+
+  const pickExisting = (id: number) => {
+    onChange(id)
+    setTopic('')
+    setName('')
+    setCreateErr(undefined)
+    setOpen(false)
+  }
+
+  const handlePrimary = () => {
+    if (lookup.exact) {
+      pickExisting(lookup.exact.provider)
+      return
+    }
+    if (topicProblem || !trimmed) {
+      setCreateErr(topicProblem ?? mqttTopicError('', direction))
+      return
+    }
+    if (lookup.opposite) {
+      finish(blocks.ensureMqttChannel(block.id, field.id, direction, trimmed, { reuseProvider: lookup.opposite.provider }))
+      return
+    }
+    finish(blocks.ensureMqttChannel(block.id, field.id, direction, trimmed, { name }))
+  }
+
+  const handleCreateNew = () => {
+    if (topicProblem || !trimmed) {
+      setCreateErr(topicProblem ?? mqttTopicError('', direction))
+      return
+    }
+    finish(blocks.ensureMqttChannel(block.id, field.id, direction, trimmed, { name }))
+  }
+
+  return (
+    <div className="block-mqtt-field">
+      <div className="block-mqtt-row">
+        <ChoiceField<string>
+          aria-label={field.alias}
+          value={keyOf(value)}
+          choices={channels.map((c) => {
+            const topics = [c.pubTopic && `TX: ${c.pubTopic}`, c.subTopic && `RX: ${c.subTopic}`].filter(Boolean).join(' · ')
+            return { value: String(c.id), label: c.name, ...(topics ? { description: topics } : {}) }
+          })}
+          placeholder="Choose channel"
+          unavailableLabel={() => 'A removed MQTT channel'}
+          onChange={(next) => onChange(next === undefined ? undefined : Number(next))}
+        />
+        <Button size="sm" title={open ? 'Hide topic search / quick create' : 'Find or create an MQTT channel by topic'} onClick={() => setOpen((o) => !o)}>
+          {open ? <X aria-hidden="true" /> : <Plus aria-hidden="true" />}
+          {open ? 'Close' : 'Topic'}
+        </Button>
+      </div>
+
+      {open && (
+        <div className="block-mqtt-panel">
+          <div className="block-mqtt-input-row">
+            <Search aria-hidden="true" className="block-mqtt-icon" />
+            <TextField
+              aria-label={direction === 'pub' ? 'Publish topic' : 'Subscribe topic'}
+              maxLength={MQTT_TOPIC_WIRE_SIZE - 1}
+              value={topic}
+              placeholder={direction === 'pub' ? 'Find or add TX topic (e.g. robot/telemetry)' : 'Find or add RX topic (e.g. robot/cmd)'}
+              onChange={(event) => { setTopic(event.target.value); setCreateErr(undefined) }}
+              onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); handlePrimary() } }}
+            />
+          </div>
+
+          {lookup.exact && (
+            <div className="block-mqtt-match is-exact">
+              <span>Exists: <b>{mqttChannelLabel(lookup.exact, blocks.providerNames)}</b></span>
+              <Button size="sm" onClick={() => pickExisting(lookup.exact!.provider)}>
+                <Check aria-hidden="true" />Use
+              </Button>
+            </div>
+          )}
+
+          {lookup.opposite && (
+            <div className="block-mqtt-match is-opposite">
+              <span>
+                <b>{mqttChannelLabel(lookup.opposite, blocks.providerNames)}</b> already uses this topic for {direction === 'pub' ? 'RX' : 'TX'}
+              </span>
+              <div className="block-mqtt-actions">
+                <Button size="sm" onClick={() => finish(blocks.ensureMqttChannel(block.id, field.id, direction, trimmed, { reuseProvider: lookup.opposite!.provider }))}>
+                  Add {direction === 'pub' ? 'TX' : 'RX'} &amp; use
+                </Button>
+                <Button size="sm" onClick={handleCreateNew} disabled={!!topicProblem}>
+                  New channel
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {lookup.matches.length > 0 && (
+            <div className="block-mqtt-suggestions">
+              {lookup.matches.slice(0, 4).map((ch) => (
+                <button key={ch.provider} type="button" className="block-mqtt-chip" onClick={() => pickExisting(ch.provider)}>
+                  <b>{mqttChannelLabel(ch, blocks.providerNames)}</b>
+                  <span>{[ch.pubTopic && `TX ${ch.pubTopic}`, ch.subTopic && `RX ${ch.subTopic}`].filter(Boolean).join(' · ')}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {!lookup.exact && !lookup.opposite && trimmed.length > 0 && (
+            <div className="block-mqtt-create">
+              <TextField
+                aria-label="Channel name (optional)"
+                maxLength={32}
+                value={name}
+                placeholder="Optional channel name"
+                onChange={(event) => setName(event.target.value)}
+                onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); handleCreateNew() } }}
+              />
+              <Button size="sm" disabled={!!topicProblem} onClick={handleCreateNew}>
+                <Plus aria-hidden="true" />Create &amp; select
+              </Button>
+            </div>
+          )}
+
+          {(topicProblem || createErr) && <FieldError>{createErr ?? topicProblem}</FieldError>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Recursive live dynamic object monitor rendered in BlockDetails for pointer/JSON outputs (e.g. MQTT receive). */
+function LiveObjectTree({ node, pathPrefix, depth = 0 }: { node: LiveTreeNode; pathPrefix?: string; depth?: number }) {
+  const indent = Math.max(0, depth - 1) * 14
+  const kids = node.children
+  if (!kids) {
+    return (
+      <div className="block-live-leaf" style={{ paddingLeft: `${6 + indent}px` }}>
+        <span className="live-dyn-type">{node.type ?? '?'}</span>
+        <span className="block-live-key">{node.name || 'value'}</span>
+        {pathPrefix && <code className="block-live-path" title="Accessor path">{pathPrefix}</code>}
+        <Badge size="compact" tone="success" className={`live-value ${node.changed ? 'is-changed' : ''}`}>{node.valueText ?? '…'}</Badge>
+      </div>
+    )
+  }
+  return (
+    <div className="block-live-group">
+      {depth > 0 && (
+        <div className="block-live-leaf" style={{ paddingLeft: `${6 + indent}px` }}>
+          <span className="live-dyn-type">obj</span>
+          <span className="block-live-key">{node.name || 'object'}</span>
+          <Badge size="compact" tone="success" className={`live-value ${node.changed ? 'is-changed' : ''}`}>{liveTreeSummary(node)}</Badge>
+        </div>
+      )}
+      {kids.length === 0
+        ? <p className="block-muted" style={{ paddingLeft: `${6 + indent}px` }}>{'{}'} (empty)</p>
+        : kids.map((child, i) => {
+            const seg = child.name && !child.name.startsWith('[') ? `.${child.name}` : `[${i}]`
+            const childPath = pathPrefix ? `${pathPrefix}${seg}` : undefined
+            return <LiveObjectTree key={`${child.id}:${i}`} node={child} pathPrefix={childPath} depth={depth + 1} />
+          })}
+    </div>
   )
 }
 
@@ -112,6 +314,7 @@ const settingFields = (type: BlockType, block: BlockInstance): Field[] => {
  */
 export function BlockDetails({ blocks, code }: { blocks: BlocksState; code: CodeState }) {
   const block = blocks.selected
+  const live = useLive()
   const [active, setActive] = useState<PinTarget>()
   // The link picker open on a setting's link button: the pin it wires, the button, the pin's name.
   const [linking, setLinking] = useState<{ target: PinTarget; anchor: HTMLElement; title: string }>()
@@ -231,8 +434,11 @@ export function BlockDetails({ blocks, code }: { blocks: BlocksState; code: Code
               )}
               {settingsOnly.map((field) => {
                 const wired = wiredField(field.id)
+                const emptyMqtt = field.type === 'mqtt_channel' && (blocks.ctx.mqttChannels?.length ?? 0) === 0
+                  ? 'Type a topic above to create a channel here (synced with Project → Connections).'
+                  : undefined
                 return (
-                  <FormRow key={field.id} label={field.alias} note={field.description} hint={wired ? `Read from ${wired} while wired.` : field.hints.find((h) => h.text)?.text}>
+                  <FormRow key={field.id} label={field.alias} note={field.description} hint={wired ? `Read from ${wired} while wired.` : emptyMqtt ?? field.hints.find((h) => h.text)?.text}>
                     <FieldInput field={field} block={block} blocks={blocks} onChange={(v) => setValue(field.id, v)} />
                     <FieldError>{fieldProblem(field.id)}</FieldError>
                   </FormRow>
@@ -372,6 +578,30 @@ export function BlockDetails({ blocks, code }: { blocks: BlocksState; code: Code
               })}
             </div>
           </Card>
+
+          {pins.outputs.some((p) => p.pin.value === 'object') && (() => {
+            const objPin = pins.outputs.find((p) => p.pin.value === 'object')!
+            const dynTree = live.tree(outputKey(block.id, objPin.index))
+            const written = block.outputs[objPin.index]
+            const refPrefix = written ? `${sourceLabel(ctx, { kind: 'variable', path: written.path })}[0]` : undefined
+            return (
+              <Card
+                title={`Live ${objPin.pin.alias.toLowerCase()}`}
+                help="Live dynamic object tree streamed from the board via VM telemetry while Watch Live or Debug is active."
+                actions={dynTree ? <Badge size="compact" tone="success" className={`live-value ${dynTree.changed ? 'is-changed' : ''}`}>{liveTreeSummary(dynTree)}</Badge> : undefined}
+              >
+                {live.mode === undefined
+                  ? <p className="block-muted">Start Watch Live (eye) or Debug to inspect incoming dynamic objects here.</p>
+                  : !dynTree
+                    ? <p className="block-muted">Waiting for an incoming message on this block…</p>
+                    : (
+                      <div className="block-live-tree">
+                        <LiveObjectTree node={dynTree} pathPrefix={refPrefix} />
+                      </div>
+                    )}
+              </Card>
+            )
+          })()}
 
           <Card title={`Run when${type.enable?.alias ? ` (${type.enable.alias})` : ''}${block.enables.length === 0 ? ': Always' : ''}`} help={type.enable?.description ?? type.activation.text}
             actions={block.enables.length > 1 ? <SegmentedSwitch label="Conditions combine" value={block.enableMode ?? 'any'} options={[['any', 'Any'], ['all', 'All']] as const} onChange={(mode) => change((b) => ({ ...b, enableMode: mode }))} /> : undefined}>

@@ -7,6 +7,19 @@ export interface ScanResult {
   readonly name: string
 }
 
+export interface SerialPortChoice {
+  readonly portId: string
+  readonly portName: string
+  readonly displayName: string
+  readonly vendorId?: string
+  readonly productId?: string
+}
+
+export interface DesktopSerialBridge {
+  select(portId: string): void
+  onPorts(handler: (ports: readonly SerialPortChoice[]) => void): () => void
+}
+
 export interface DesktopMqttBridge {
   connect(host: string, port: number): Promise<number>
   write(id: number, data: Uint8Array): Promise<void>
@@ -35,6 +48,8 @@ export interface Desktop {
   readonly mqtt?: DesktopMqttBridge
   /** External descriptor bundle loader (`RUNIT_DESCRIPTORS_DIR` or `<app>/descriptors/`). */
   readonly descriptors?: { load(): Promise<unknown> }
+  /** USB serial port chooser bridge for Web Serial (`First flash`). */
+  readonly serial?: DesktopSerialBridge
 }
 
 const scope = globalThis as { runitDesktop?: Desktop; __runitGesture?: () => void }

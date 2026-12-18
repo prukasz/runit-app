@@ -45,4 +45,12 @@ contextBridge.exposeInMainWorld('runitDesktop', {
   descriptors: {
     load: () => ipcRenderer.invoke('descriptors:load'),
   },
+  serial: {
+    select: (portId) => ipcRenderer.send('serial:select', portId ?? ''),
+    onPorts: (handler) => {
+      const listener = (_event, ports) => handler(ports)
+      ipcRenderer.on('serial:ports', listener)
+      return () => ipcRenderer.removeListener('serial:ports', listener)
+    },
+  },
 })

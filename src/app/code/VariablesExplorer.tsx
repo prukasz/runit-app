@@ -7,7 +7,8 @@ import { ActionRow, Badge, Button, Card, Dialog, FormRow, InlineRename, NumberFi
 import type { CodeState } from './useCode'
 import { TargetPill, VariableLead, useVariableErrors } from './VariableRow'
 import { ARRAY_COLUMNS_MAX, ARRAY_PLANES_MAX, ARRAY_ROWS_MAX, dropPlace, FOLDER_DEPTH_MAX, labelOf } from './variables'
-import { useLive } from '../run/live'
+import { liveTreeSummary, useLive } from '../run/live'
+import type { LiveTreeNode } from '../run/live'
 import './Code.css'
 
 type DropMode = 'into' | 'before' | 'after'
@@ -60,6 +61,32 @@ function ArrayQuestion({ fits, onMake, onCancel }: { fits: (dimensions: 2 | 3) =
 export function VariablesExplorer({ code }: { code: CodeState }) {
   const [query, setQuery] = useState('')
   const [renaming, setRenaming] = useState<string>()
+  const [closedDyn, setClosedDyn] = useState<ReadonlySet<string>>(() => new Set())
+  const toggleDyn = (key: string) => setClosedDyn((prev) => {
+    const next = new Set(prev)
+    if (next.has(key)) next.delete(key)
+    else next.add(key)
+    return next
+  })
+
+  const dynRows = (nodes: readonly LiveTreeNode[], prefix: string) => nodes.map((node, i) => {
+    const key = `${prefix}/${node.id}:${i}`
+    const hasKids = (node.children?.length ?? 0) > 0
+    const open = hasKids && !closedDyn.has(key)
+    return (
+      <div key={key}>
+        <TreeSlab
+          icon={<span className="live-dyn-type">{node.type ?? '?'}</span>}
+          label={node.name || `[${i}]`}
+          badges={<Badge size="compact" tone="success" className={`live-value ${node.changed ? 'is-changed' : ''}`} title="Live dynamic value on the board">{liveTreeSummary(node)}</Badge>}
+          disclosure={hasKids ? <TreeDisclosure open={open} onToggle={() => toggleDyn(key)} /> : undefined}
+          isFolder={hasKids}
+          title={`${node.name || `[${i}]`} (${node.type ?? 'unknown'})`}
+        />
+        {hasKids && <TreeChildren open={open}>{dynRows(node.children!, key)}</TreeChildren>}
+      </div>
+    )
+  })
   const [asking, setAsking] = useState(false)
   const [dragged, setDragged] = useState<string>()
   const [drop, setDrop] = useState<{ id: string; mode: DropMode }>()
@@ -77,8 +104,16 @@ export function VariablesExplorer({ code }: { code: CodeState }) {
   const rows = (list: readonly Variable[]) => list.map((v) => {
     if (searching && !matches(v) && !holdsMatch(v)) return null
     const folder = v.kind === 'folder'
-    const open = folder && (searching ? holdsMatch(v) || !code.closed.has(v.id) : !code.closed.has(v.id))
+    const dynTree = v.kind === 'reference' ? live.tree(variableKey(v.id)) : undefined
+    const hasDynKids = (dynTree?.children?.length ?? 0) > 0
+    const open = (folder || hasDynKids) && (searching ? holdsMatch(v) || !code.closed.has(v.id) : !code.closed.has(v.id))
     const at = drop?.id === v.id ? drop.mode : undefined
+    const liveBadgeText = v.kind === 'value'
+      ? live.text(variableKey(v.id))
+      : dynTree ? liveTreeSummary(dynTree) : undefined
+    const liveBadgeChanged = v.kind === 'value'
+      ? live.changed(variableKey(v.id))
+      : dynTree?.changed ?? false
     return (
       <div key={v.id}>
         <TreeSlab
@@ -93,9 +128,9 @@ export function VariablesExplorer({ code }: { code: CodeState }) {
               }}
               onCancel={() => setRenaming(undefined)} />
           ) : undefined}
-          badges={v.kind === 'value' && live.text(variableKey(v.id)) !== undefined ? <Badge size="compact" tone="success" className={`live-value ${live.changed(variableKey(v.id)) ? 'is-changed' : ''}`} title="What the board holds now">{live.text(variableKey(v.id))}</Badge> : undefined}
+          badges={liveBadgeText !== undefined ? <Badge size="compact" tone="success" className={`live-value ${liveBadgeChanged ? 'is-changed' : ''}`} title="What the board holds now">{liveBadgeText}</Badge> : undefined}
           refSlot={v.kind === 'reference' ? <TargetPill variable={v} code={code} /> : undefined}
-          disclosure={folder ? <TreeDisclosure open={open} onToggle={() => code.toggle(v.id)} /> : undefined}
+          disclosure={folder || hasDynKids ? <TreeDisclosure open={open} onToggle={() => code.toggle(v.id)} /> : undefined}
           actions={<TreeAction label={`Delete ${labelOf(code.tree, v)}`} onClick={() => code.remove(v.id)} />}
           selected={code.selected?.variable.id === v.id}
           isFolder={folder}
@@ -141,6 +176,7 @@ export function VariablesExplorer({ code }: { code: CodeState }) {
           onDoubleClick={() => setRenaming(v.id)}
         />
         {folder && <TreeChildren open={open}>{rows(v.children)}</TreeChildren>}
+        {hasDynKids && <TreeChildren open={open}>{dynRows(dynTree!.children!, v.id)}</TreeChildren>}
       </div>
     )
   })

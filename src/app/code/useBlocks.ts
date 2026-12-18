@@ -7,6 +7,8 @@ import type { DeviceInfo } from '../devices/devices'
 import type { DevicesState, LiveDevice } from '../devices/useDevices'
 import type { ProjectFile } from '../project/projectFile'
 import { EMPTY_SCREENS, screensOf } from '../screens/screens'
+import { FIRST_WAY_PROVIDER, MAX_WAY_PROVIDER } from '../settings/gatt'
+import { findMqttChannelsByTopic, mqttChannelLabel } from '../settings/mqttChannels'
 import type { useProject } from '../project/useProject'
 import { blockName, copyBlocks, newBlockId, removeBlocks, withStartFormula } from './blocks'
 import type { BlockContext } from './blocks'
@@ -72,8 +74,10 @@ export const programDeviceDiagnostics = (
   program: Project,
   devices: readonly DeviceInfo[],
   live?: ReadonlyMap<number, LiveDevice>,
+  mqttChannels?: readonly { readonly provider: number }[],
 ): Diagnostic[] => {
   const byId = new Map(devices.map((d) => [d.id, d]))
+  const mqttIds = mqttChannels ? new Set(mqttChannels.map((c) => c.provider)) : undefined
   const hasLive = !!live && live.size > 0
   const diagnostics: Diagnostic[] = []
   for (const block of program.blocks) {
@@ -117,6 +121,18 @@ export const programDeviceDiagnostics = (
     }
     const fields = [...type.fields, ...(variant?.fields ?? [])]
     for (const field of fields) {
+      if (field.type === 'mqtt_channel' && mqttIds) {
+        const raw = block.values?.[field.id]
+        if (typeof raw === 'number' && !mqttIds.has(raw)) {
+          diagnostics.push({
+            severity: 'error',
+            code: 'mqtt-channel-unknown',
+            message: 'This MQTT channel is not in the project. Add one in Project → Connections or choose an existing channel.',
+            where: { kind: 'block', id: block.id, field: field.id },
+          })
+        }
+        continue
+      }
       if (field.type !== 'device') continue
       const raw = block.values?.[field.id]
       if (typeof raw !== 'number' || raw === field.any) continue
@@ -170,7 +186,12 @@ export const eventPinChoices = (state: Pick<DevicesState, 'catalog'>, device: De
  * The Code view's blocks: the project's blocks and where they sit on the canvas, the selected ones, what the compiler says of them,
  * the clipboard, the canvas's viewport (this session's), and the edits (each one an undo step of the project).
  */
-export function useBlocks(project: ReturnType<typeof useProject>, engine: Engine, devices: DevicesState) {
+export function useBlocks(
+  project: ReturnType<typeof useProject>,
+  engine: Engine,
+  devices: DevicesState,
+  freeProviderId?: () => number | undefined,
+) {
   const program = project.project.program
   const layout = project.project.canvas
   const catalog = engine.catalog
@@ -190,10 +211,10 @@ export function useBlocks(project: ReturnType<typeof useProject>, engine: Engine
 
   const compiled = useMemo(() => {
     const base = engine.compile(program)
-    const extra = programDeviceDiagnostics(catalog, program, devices.devices, devices.live)
+    const extra = programDeviceDiagnostics(catalog, program, devices.devices, devices.live, project.project.settings.mqttChannels ?? [])
     if (extra.length === 0) return base
     return { ...base, ok: false, diagnostics: [...base.diagnostics, ...extra] }
-  }, [engine, catalog, program, devices.devices, devices.live])
+  }, [engine, catalog, program, devices.devices, devices.live, project.project.settings.mqttChannels])
 
   /** What the blocks' names and headers are made of: the project, and the names the Devices view gives devices, pins and actions. */
   const ctx = useMemo((): BlockContext => {
@@ -218,9 +239,15 @@ export function useBlocks(project: ReturnType<typeof useProject>, engine: Engine
       },
       actionName: (id) => actions.get(id),
       screens: screensOf(project.project.screens ?? EMPTY_SCREENS),
+      mqttChannels: (project.project.settings.mqttChannels ?? []).map((ch) => ({
+        id: ch.provider,
+        name: mqttChannelLabel(ch, project.project.providerNames),
+        pubTopic: ch.pubTopic.trim(),
+        subTopic: ch.subTopic.trim(),
+      })),
       language: (type) => engine.expression(type),
     }
-  }, [catalog, program, devices.devices, devices.pinName, devices.catalog, devices.live, project.project.actions, project.project.screens, engine])
+  }, [catalog, program, devices.devices, devices.pinName, devices.catalog, devices.live, project.project.actions, project.project.screens, project.project.settings.mqttChannels, project.project.providerNames, engine])
 
   const selected = selectedIds.length === 1 ? program.blocks.find((b) => b.id === selectedIds[0]) : undefined
 
@@ -245,9 +272,12 @@ export function useBlocks(project: ReturnType<typeof useProject>, engine: Engine
     if (!hasMatchingDevice(devices.devices, type)) return
     const id = newBlockId(program.blocks, type.id)
     const fitting = type.integration === 'core' ? [] : deviceChoicesFor(devices, type, placement.variant)
+    const mqttField = type.fields.find((f) => f.type === 'mqtt_channel')
+    const mqttChannels = project.project.settings.mqttChannels ?? []
     const block = withStartFormula(type, newBlock(id, type.id, {
       ...(placement.variant ? { variant: placement.variant } : {}),
       ...(type.integration !== 'core' ? { device: fitting.length === 1 ? fitting[0]!.id : null } : {}),
+      ...(mqttField && mqttChannels.length === 1 ? { values: { [mqttField.id]: mqttChannels[0]!.provider } } : {}),
     }), engine.expression(type.id))
     const size = blockShape(ctx, block)
     const view = viewport.current ?? DEFAULT_VIEWPORT
@@ -300,6 +330,88 @@ export function useBlocks(project: ReturnType<typeof useProject>, engine: Engine
   const moveChip = (id: string, at: Point) => setLayout((l) => ({ ...l, chips: l.chips.map((c) => (c.id === id ? { ...c, ...at } : c)) }))
   const removeChip = (id: string) => setLayout((l) => ({ ...l, chips: l.chips.filter((c) => c.id !== id) }))
 
+  /**
+   * Reuses an existing MQTT channel matching `topic` (or extends `reuseProvider` with the missing pub/sub direction),
+   * or creates a new project MQTT channel and selects it on `blockId`'s `fieldId` — all in one atomic undo step.
+   */
+  const ensureMqttChannel = (
+    blockId: string,
+    fieldId: string,
+    direction: 'pub' | 'sub',
+    topic: string,
+    opts?: { readonly name?: string; readonly reuseProvider?: number },
+  ): number | undefined => {
+    const trimmed = topic.trim()
+    if (!trimmed) return undefined
+    const existing = project.project.settings.mqttChannels ?? []
+    const bindBlock = (p: ProjectFile, providerId: number): ProjectFile => ({
+      ...p,
+      program: {
+        ...p.program,
+        blocks: p.program.blocks.map((b) =>
+          b.id === blockId ? { ...b, values: { ...b.values, [fieldId]: providerId } } : b,
+        ),
+      },
+    })
+
+    if (opts?.reuseProvider !== undefined) {
+      const targetId = opts.reuseProvider
+      edit((p) => {
+        const list = p.settings.mqttChannels ?? []
+        const nextList = list.map((c) =>
+          c.provider === targetId
+            ? { ...c, ...(direction === 'pub' ? { pubTopic: trimmed } : { subTopic: trimmed }) }
+            : c,
+        )
+        return bindBlock({ ...p, settings: { ...p.settings, mqttChannels: nextList } }, targetId)
+      })
+      return targetId
+    }
+
+    const found = findMqttChannelsByTopic(existing, trimmed, direction, project.project.providerNames)
+    if (found.exact) {
+      edit((p) => bindBlock(p, found.exact!.provider))
+      return found.exact.provider
+    }
+
+    const usedInProject = new Set<number>([
+      ...(project.project.settings.gatt ?? []).flatMap((s) => s.characteristics.map((c) => c.provider)),
+      ...existing.map((c) => c.provider),
+    ])
+    let providerId = freeProviderId?.()
+    if (providerId === undefined || usedInProject.has(providerId)) {
+      providerId = undefined
+      for (let id = FIRST_WAY_PROVIDER; id <= MAX_WAY_PROVIDER; id++) {
+        if (!usedInProject.has(id)) {
+          providerId = id
+          break
+        }
+      }
+    }
+    if (providerId === undefined) return undefined
+
+    const cleanName = opts?.name?.trim()
+    const nextChannel = {
+      provider: providerId,
+      pubTopic: direction === 'pub' ? trimmed : '',
+      subTopic: direction === 'sub' ? trimmed : '',
+      framed: false,
+    }
+    edit((p) => {
+      const prev = p.settings.mqttChannels ?? []
+      const nextNames = cleanName ? { ...p.providerNames, [String(providerId)]: cleanName } : p.providerNames
+      return bindBlock(
+        {
+          ...p,
+          ...(nextNames ? { providerNames: nextNames } : {}),
+          settings: { ...p.settings, mqttChannels: [...prev, nextChannel] },
+        },
+        providerId,
+      )
+    })
+    return providerId
+  }
+
   return {
     engine, catalog, ctx, program, layout, compiled, devices,
     selectedIds, selected, select, toggle, selectMany,
@@ -309,6 +421,9 @@ export function useBlocks(project: ReturnType<typeof useProject>, engine: Engine
     add, update, remove, moveTo, moveBy,
     copy, paste, canPaste: clipboard.length > 0,
     addChip, moveChip, removeChip,
+    ensureMqttChannel,
+    mqttChannelsRaw: project.project.settings.mqttChannels ?? [],
+    providerNames: project.project.providerNames,
     /** What the user calls a block. */
     nameOf: (id: string) => blockName(catalog, program.blocks, id),
     /** A change of the project and the canvas together: one undo step. */

@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
-import type { TelemetryUpdate, TelemetryValue, WatchPlan } from '@engine'
+import { ID_NONE } from '@engine'
+import type { ObjType, ObjectDef, TelemetryUpdate, TelemetryValue, WatchPlan } from '@engine'
 import type { TwinValues } from '../screens/twin'
 
 /*
@@ -15,6 +16,34 @@ import type { TwinValues } from '../screens/twin'
 export type RunMode = 'run' | 'live' | 'debug'
 
 export type LiveValue = TelemetryValue['value']
+
+/** One node in a live dynamic/pointer object tree reconstructed from VM telemetry (`ADD_OBJECTS` + `DATA`). */
+export interface LiveTreeNode {
+  readonly id: number
+  readonly name: string
+  readonly type: ObjType | undefined
+  /** Formatted value for leaf nodes (numbers, booleans, strings, scalar arrays). */
+  readonly valueText?: string
+  /** Children for pointer containers (`ptr`). */
+  readonly children?: readonly LiveTreeNode[]
+  /** True when this node (or its pointer slot) changed within `holdMs`. */
+  readonly changed: boolean
+}
+
+/** Short inline summary of a live dynamic object tree for badges (`{3 keys}`, `[4]`, `"hi"`, `42`). */
+export const liveTreeSummary = (node: LiveTreeNode): string => {
+  if (node.valueText !== undefined) return node.valueText
+  const kids = node.children ?? []
+  if (kids.length === 0) return '{}'
+  const named = kids.some((k) => k.name.length > 0 && !k.name.startsWith('['))
+  return named ? `{${kids.length}}` : `[${kids.length}]`
+}
+
+const ptrIds = (value: LiveValue): number[] => {
+  if (typeof value === 'number') return [value]
+  if (Array.isArray(value)) return (value as number[]).filter((n) => typeof n === 'number')
+  return []
+}
 
 interface Cell {
   value: LiveValue
@@ -60,16 +89,46 @@ const sameValue = (a: LiveValue, b: LiveValue): boolean => {
 
 export class LiveValues {
   private cells = new Map<string, Cell>()
+  /** Object metadata by wire ID (program arena objects + dynamic heap objects announced via `ADD_OBJECTS`). */
+  private objects = new Map<number, { type?: ObjType; name: string }>()
+  /** Latest decoded value by wire object ID, including `ptr` child ID lists. */
+  private byId = new Map<number, { type?: ObjType; value: LiveValue; changedAt: number }>()
+  /** Target key -> wire object ID (from `WatchPlan.targets`), used to walk pointer/dynamic subtrees. */
+  private keyToId = new Map<string, number>()
   /** The keys whose every value is kept (`keepTrails`), each the most it keeps, and what they keep. */
   private trailMax: ReadonlyMap<string, number> = new Map()
   private trails = new Map<string, LiveValue[]>()
 
   constructor(public holdMs: number) {}
 
-  /** Takes a telemetry update; true when a cell changed (so a screen has something to redraw). */
+  /** Seeds static arena object names/types from the compiled program so static pointer targets show names too. */
+  seed(objs: readonly ObjectDef[]): void {
+    for (const o of objs) this.objects.set(o.id, { type: o.type, name: o.name ?? '' })
+  }
+
+  /** Takes a telemetry update; true when a cell or dynamic object tree changed (so a screen has something to redraw). */
   apply(update: TelemetryUpdate, plan: WatchPlan, now: number): boolean {
     let changed = false
+    for (const [id, keys] of plan.targets) {
+      for (const k of keys) this.keyToId.set(k, id)
+    }
+    for (const obj of update.objects) {
+      const prev = this.objects.get(obj.id)
+      if (!prev || prev.type !== obj.type || prev.name !== obj.name) {
+        this.objects.set(obj.id, { type: obj.type, name: obj.name })
+        // Slot may have been recycled by a new dynamic object with a different type: drop stale raw bytes.
+        this.byId.delete(obj.id)
+        changed = true
+      }
+    }
     for (const incoming of update.values) {
+      const prevRaw = this.byId.get(incoming.id)
+      const nextRaw = merged(prevRaw?.value, incoming)
+      const rawTouched = prevRaw === undefined || !sameValue(prevRaw.value, nextRaw)
+      if (rawTouched) {
+        this.byId.set(incoming.id, { type: incoming.type ?? prevRaw?.type ?? this.objects.get(incoming.id)?.type, value: nextRaw, changedAt: now })
+        changed = true
+      }
       if (incoming.type === 'ptr') continue
       for (const key of plan.targets.get(incoming.id) ?? []) {
         const cell = this.cells.get(key)
@@ -92,6 +151,49 @@ export class LiveValues {
       }
     }
     return changed
+  }
+
+  /** Reconstructs the live dynamic/pointer object tree hanging off `key` (e.g. an MQTT_RECV output or Reference variable). */
+  tree(key: string, now: number): LiveTreeNode | undefined {
+    const rootId = this.keyToId.get(key)
+    if (rootId === undefined) return undefined
+    const rootRaw = this.byId.get(rootId)
+    if (!rootRaw) return undefined
+    const rootType = rootRaw.type ?? this.objects.get(rootId)?.type
+    if (rootType !== 'ptr') return undefined
+
+    const kids = ptrIds(rootRaw.value)
+    // Unwrap a 1-slot pointer cell (e.g. MQTT_RECV output or Reference variable) directly to the pointed dynamic root.
+    let startId = rootId
+    if (kids.length === 1) {
+      const target = kids[0]!
+      if (target === ID_NONE) return undefined
+      startId = target
+    } else if (kids.length === 0 || kids.every((id) => id === ID_NONE)) {
+      return undefined
+    }
+
+    const walk = (id: number, fallbackName: string, depth: number, seen: Set<number>): LiveTreeNode => {
+      const meta = this.objects.get(id)
+      const raw = this.byId.get(id)
+      const type = raw?.type ?? meta?.type
+      const name = meta?.name || fallbackName
+      const nodeChanged = raw !== undefined && now - raw.changedAt < this.holdMs
+      if (type === 'ptr' && raw !== undefined && depth < 8 && !seen.has(id)) {
+        seen.add(id)
+        const childIds = ptrIds(raw.value)
+        const children: LiveTreeNode[] = []
+        childIds.forEach((cid, i) => {
+          if (cid === ID_NONE) return
+          children.push(walk(cid, `[${i}]`, depth + 1, seen))
+        })
+        seen.delete(id)
+        return { id, name, type, children, changed: nodeChanged || children.some((c) => c.changed) }
+      }
+      return { id, name, type, valueText: raw !== undefined ? liveText(raw.value) : '…', changed: nodeChanged }
+    }
+
+    return walk(startId, '', 0, new Set())
   }
 
   value(key: string): LiveValue | undefined {
@@ -146,6 +248,9 @@ export class LiveValues {
 
   clear(): void {
     this.cells.clear()
+    this.objects.clear()
+    this.byId.clear()
+    this.keyToId.clear()
     this.trails.clear()
   }
 }
@@ -164,6 +269,8 @@ export interface LiveView {
   readonly flag: (key: string) => boolean | undefined
   /** The value as text, undefined while the board has sent none. */
   readonly text: (key: string) => string | undefined
+  /** Live dynamic/pointer object tree hanging off a Reference variable or pointer block output (`MQTT_RECV`). */
+  readonly tree: (key: string) => LiveTreeNode | undefined
   /**
    * The display's twin while the Screens view follows it and the app knows the program on the board (`useVm`'s `twin`): the
    * values bound on the screen the board shows and a chart's points; undefined otherwise.
@@ -171,7 +278,7 @@ export interface LiveView {
   readonly screen: TwinValues | undefined
 }
 
-const NO_LIVE: LiveView = { mode: undefined, dropped: 0, next: undefined, active: () => false, changed: () => false, flag: () => undefined, text: () => undefined, screen: undefined }
+const NO_LIVE: LiveView = { mode: undefined, dropped: 0, next: undefined, active: () => false, changed: () => false, flag: () => undefined, text: () => undefined, tree: () => undefined, screen: undefined }
 
 export const LiveContext = createContext<LiveView>(NO_LIVE)
 

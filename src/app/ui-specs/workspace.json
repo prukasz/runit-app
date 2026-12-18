@@ -301,6 +301,14 @@
         },
         {
           "kind": "card",
+          "title": "First flash",
+          "help": "Flash the latest bundled runIT firmware image (ESP32-S3 or ESP32) directly onto a board over USB — no ESP-IDF or Python required.",
+          "children": [
+            { "kind": "slot", "id": "first-flash" }
+          ]
+        },
+        {
+          "kind": "card",
           "title": "Descriptor bundle",
           "help": "App-side UI and firmware descriptors (constants, struct layouts, devices, contracts, VM blocks, boards). Kept in the app — never embedded in board project storage — so loading compact project settings from the board reconstructs the full UI.",
           "children": [

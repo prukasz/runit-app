@@ -323,6 +323,7 @@ export function useVm(link: RunitLink, linkState: LinkState, program: Project, h
           setProgress(`Binding screen ${i + 1}/${bindingCalls.length}`)
         }
         stream.current = { program, result, reader: engine.telemetry(result) }
+        if (result.ir) values.current.seed(result.ir.objects)
         const plan = mode === 'run' ? undefined : engine.watch(result)
         if (plan) watch.current = { plan, mode }
         if (plan || twinRequest.current) await subscribe(true)
@@ -356,6 +357,7 @@ export function useVm(link: RunitLink, linkState: LinkState, program: Project, h
       const result = extra.length === 0 ? base : { ...base, ok: base.ok && !extra.some((d) => d.severity === 'error'), diagnostics: [...base.diagnostics, ...extra] }
       if (!result.ok) throw new Error(refusal(result))
       values.current.clear()
+      if (result.ir) values.current.seed(result.ir.objects)
       if (stream.current?.program !== program) {
         twinValues.current.clear()
         stream.current = { program, result, reader: engine.telemetry(result) }
@@ -402,6 +404,7 @@ export function useVm(link: RunitLink, linkState: LinkState, program: Project, h
         const value = watched ? cells.value(key) : undefined
         return value === undefined ? undefined : liveText(value)
       },
+      tree: (key) => (watched ? cells.tree(key, now()) : undefined),
       screen: twinWatched ? { value: (key) => twinValues.current.value(key), trail: (key) => twinValues.current.trail(key) } : undefined,
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

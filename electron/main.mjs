@@ -55,6 +55,28 @@ const createWindow = () => {
 
   let wanted = null // the board to pick as soon as the scan sees it: its address (the id the scan reports), upper case
   let answer = null // the pending `select-bluetooth-device` callback
+  let serialAnswer = null // the pending `select-serial-port` callback
+
+  // Allow Web Serial in the desktop app (used by First flash to flash firmware over USB).
+  window.webContents.session.setPermissionCheckHandler((_wc, permission) => (permission === 'serial' ? true : true))
+  window.webContents.session.setDevicePermissionHandler((details) => details.deviceType === 'serial')
+  window.webContents.session.on('select-serial-port', (event, portList, _webContents, callback) => {
+    event.preventDefault()
+    if (serialAnswer) {
+      const prev = serialAnswer
+      serialAnswer = null
+      prev('')
+    }
+    serialAnswer = callback
+    const ports = portList.map((p) => ({
+      portId: p.portId,
+      portName: p.portName || p.portId,
+      displayName: p.displayName || p.portName || p.portId,
+      ...(p.vendorId ? { vendorId: p.vendorId } : {}),
+      ...(p.productId ? { productId: p.productId } : {}),
+    }))
+    if (!window.isDestroyed()) window.webContents.send('serial:ports', ports)
+  })
 
   window.webContents.on('select-bluetooth-device', (event, devices, callback) => {
     event.preventDefault()
@@ -75,6 +97,12 @@ const createWindow = () => {
     const callback = answer
     answer = null
     callback(typeof id === 'string' ? id : '')
+  })
+  ipcMain.on('serial:select', (event, portId) => {
+    if (!own(event) || !serialAnswer) return
+    const callback = serialAnswer
+    serialAnswer = null
+    callback(typeof portId === 'string' ? portId : '')
   })
   ipcMain.handle('zoom:get', (event) => (own(event) ? window.webContents.getZoomFactor() : 1))
   ipcMain.on('zoom:set', (event, factor) => { if (own(event)) setZoom(factor) })
@@ -195,6 +223,12 @@ const createWindow = () => {
     ipcMain.removeAllListeners('app:left')
     ipcMain.removeAllListeners('ble:want')
     ipcMain.removeAllListeners('ble:select')
+    ipcMain.removeAllListeners('serial:select')
+    if (serialAnswer) {
+      const cb = serialAnswer
+      serialAnswer = null
+      cb('')
+    }
     ipcMain.removeHandler('ble:gesture')
     ipcMain.removeHandler('zoom:get')
     ipcMain.removeAllListeners('zoom:set')

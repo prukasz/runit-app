@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join, resolve } from 'node:path'
+import { syncFirmware } from './sync-firmware.mjs'
 
 const app = fileURLToPath(new URL('..', import.meta.url))
 const esp = resolve(process.env.RUNIT_ESP ?? join(app, '..', 'runit-esp'))
@@ -20,4 +21,6 @@ const run = process.platform === 'win32'
   ? spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(tools, 'sync.ps1'), ...options], { stdio: 'inherit' })
   : spawnSync('sh', [join(tools, 'sync.sh'), ...options], { stdio: 'inherit' })
 if (run.error) console.error(`sync: ${run.error.message}`)
-process.exit(run.status ?? 1)
+if ((run.status ?? 1) !== 0) process.exit(run.status ?? 1)
+syncFirmware(app, esp)
+process.exit(0)

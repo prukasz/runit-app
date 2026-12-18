@@ -86,3 +86,29 @@
 .block-gates button { width: 22px; height: 22px; }
 .block-gates svg { width: 13px; height: 13px; }
 .block-gate-dot { flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--color-red); }
+
+/* Inline MQTT channel picker / creator inside MQTT send & receive block details */
+.block-mqtt-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.block-mqtt-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.block-mqtt-row > :first-child { flex: 1; min-width: 0; }
+.block-mqtt-panel { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--divider); border-radius: 6px; background: var(--background); }
+.block-mqtt-input-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.block-mqtt-input-row > input { flex: 1; min-width: 0; }
+.block-mqtt-icon { flex: none; width: 14px; height: 14px; color: var(--muted); }
+.block-mqtt-match { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; border-radius: 5px; font-size: var(--text-sm); color: var(--active); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--divider)); }
+.block-mqtt-match.is-exact { background: color-mix(in srgb, var(--color-green) 12%, var(--panel)); border-color: color-mix(in srgb, var(--color-green) 45%, var(--divider)); }
+.block-mqtt-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.block-mqtt-suggestions { display: flex; flex-direction: column; gap: 4px; }
+.block-mqtt-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 5px 8px; border: 1px solid var(--divider); border-radius: 5px; background: var(--panel); color: var(--active); font-size: var(--text-sm); text-align: left; cursor: pointer; }
+.block-mqtt-chip:hover { border-color: var(--accent); }
+.block-mqtt-chip > span { color: var(--muted); font-family: var(--font-mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.block-mqtt-create { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.block-mqtt-create > input { flex: 1; min-width: 0; }
+
+/* Live dynamic object tree inspector in BlockDetails */
+.block-live-tree { display: flex; flex-direction: column; gap: 4px; }
+.block-live-group { display: flex; flex-direction: column; gap: 4px; }
+.block-live-leaf { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 6px; border-radius: 5px; background: var(--background); border: 1px solid var(--divider); font-size: var(--text-sm); }
+.block-live-key { font-weight: 600; color: var(--active); flex: none; }
+.block-live-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: var(--font-mono); font-size: 11px; }
+.block-live-leaf > .badge { margin-left: auto; }

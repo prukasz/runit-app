@@ -40,6 +40,8 @@ import { setProviderName, useBoardSettings } from './settings/useBoardSettings'
 import { AppSettingsScreen } from './appSettings/AppSettingsScreen'
 import { useAppPrefs } from './appSettings/AppPrefs'
 import { SettingsScreen, SettingsSection } from './settings/SettingsScreen'
+import { FIRST_WAY_PROVIDER, MAX_WAY_PROVIDER } from './settings/gatt'
+import { MqttChannelsSection } from './settings/MqttChannelsCard'
 import { APP_TAB, BOARDS_TAB, CONNECTIONS_TAB, DISPLAY_TAB, I2C_TAB, POWER_TAB, SPI_TAB, UART_TAB, WIFI_MQTT_TAB, PROJECT_TAB, ProjectTabs, projectSections, sectionsOn, sectionTab } from './project/ProjectTabs'
 import { WifiMqttScreen } from './wifi/WifiMqttScreen'
 import { DisplayScreen } from './display/DisplayScreen'
@@ -424,8 +426,8 @@ function Workspace({ perspective, project, mainProgram, mainTwin, remotes, linke
   const connection = useMemo(() => ({ foreign, onWritten: () => { if (ownsConnection) onWritten(projectTag, project.project.powerManager === true) } }), [foreign, ownsConnection, onWritten, projectTag, project.project.powerManager])
   const devices = useDevices({ link, linkState: state, project, profile: boardProfile, remoteContext, onBeforeWrite: remotes?.beginMasterWrite, onAfterWrite: afterProjectWrite, onError: showError, tag: projectTag, connection })
   const validateProgram = useCallback(
-    () => programDeviceDiagnostics(code.engine.catalog, project.project.program, devices.devices, devices.live),
-    [code.engine.catalog, project.project.program, devices.devices, devices.live],
+    () => programDeviceDiagnostics(code.engine.catalog, project.project.program, devices.devices, devices.live, project.project.settings.mqttChannels ?? []),
+    [code.engine.catalog, project.project.program, devices.devices, devices.live, project.project.settings.mqttChannels],
   )
   const screens = useScreens(project, devices, showError, view === 'Screens', link, devices.writtenProgram)
   // The screens the program sets: this board's and, on the main board, the main board's values on the other boards' screens.
@@ -479,7 +481,11 @@ function Workspace({ perspective, project, mainProgram, mainTwin, remotes, linke
   }
   // The board profile mode's Devices: the same Devices state over the board's profile alone.
   const boardEditor = useDevices({ link, linkState: state, project: boardProfile, profile: boardProfile, scope: 'board', onError: showError })
-  const blocks = useBlocks(project, code.engine, devices)
+  // A provider is called by the user's name, else (a framed UART's) by its device's.
+  const providerNames = useMemo(() => ({ ...uartProviderNames(devices.devices), ...project.project.providerNames }), [devices.devices, project.project.providerNames])
+  const routing = useRouting(link, state === 'connected', providerNames, showError)
+  const providers = useMemo(() => buildProviderRegistry({ live: routing.snapshot.providers, project: project.project, devices: devices.devices }), [routing.snapshot.providers, project.project, devices.devices])
+  const blocks = useBlocks(project, code.engine, devices, () => providers.freeFrom(FIRST_WAY_PROVIDER, MAX_WAY_PROVIDER))
   const [codePalette, setCodePalette] = usePersistedChoice<CodePalette>('runit.code.palette', CODE_PALETTES.map(([key]) => key), 'variables')
   const [screenPalette, setScreenPalette] = usePersistedChoice<ScreenPalette>('runit.screens.palette', SCREEN_PALETTES.map(([key]) => key), 'widgets')
   const [pickedScreenSource, setPickedScreenSource] = useState<ScreenSource | undefined>()
@@ -488,11 +494,6 @@ function Workspace({ perspective, project, mainProgram, mainTwin, remotes, linke
   // The variable picked in the tree, as a path: on the canvas a tap on a block offers its pins for it.
   const pickedDraft = code.selected ? draftForVariable(code.tree, code.selected.variable.id) : undefined
   const pickedPath = pickedDraft && toPath(pickedDraft)
-
-  // A provider is called by the user's name, else (a framed UART's) by its device's.
-  const providerNames = useMemo(() => ({ ...uartProviderNames(devices.devices), ...project.project.providerNames }), [devices.devices, project.project.providerNames])
-  const routing = useRouting(link, state === 'connected', providerNames, showError)
-  const providers = useMemo(() => buildProviderRegistry({ live: routing.snapshot.providers, project: project.project, devices: devices.devices }), [routing.snapshot.providers, project.project, devices.devices])
   // On the main board, each linked board's providers and sessions too, over its own link (Connections). A provider's name there
   // is that board's project's: no step of either history (that board's view has its own).
   const editQuiet = project.editQuiet
@@ -558,7 +559,7 @@ function Workspace({ perspective, project, mainProgram, mainTwin, remotes, linke
   const [wifiReads, setWifiReads] = useState(0)
   const pageSection = view === 'Project' && projectTab.startsWith('settings:') ? tabSettings[0] : undefined
   const pageRead = view === 'Project' && projectTab === CONNECTIONS_TAB
-    ? { disabled: !routing.connected || !!routing.busy, run: () => { void routing.refresh(); setRoutingReads((n) => n + 1) } }
+    ? { disabled: !routing.connected || !!routing.busy, run: () => { void routing.refresh(); void boardSettings.refreshMqttChannels(); setRoutingReads((n) => n + 1) } }
     : view === 'Project' && projectTab === WIFI_MQTT_TAB
     ? { disabled: state !== 'connected', run: () => setWifiReads((n) => n + 1) }
     : pageSection
@@ -1043,7 +1044,8 @@ function Workspace({ perspective, project, mainProgram, mainTwin, remotes, linke
             : view === 'Project' && projectTab.startsWith('settings:') && tabSettings[0]
               ? <SettingsScreen section={tabSettings[0]} state={boardSettings} context={pinContext} nameOf={nameOf} registry={providers} />
             : projectTab === CONNECTIONS_TAB
-                ? <ConnectionsScreen registry={providers} routing={routing} onName={(id, name) => setProviderName(project, id, name)} settings={settingsCards}
+                ? <ConnectionsScreen registry={providers} routing={routing} onName={(id, name) => setProviderName(project, id, name)}
+                    settings={<>{settingsCards}<MqttChannelsSection state={boardSettings} registry={providers} onAfterApply={routing.refresh} /></>}
                     wired={wired} refresh={routingReads} />
                 : projectTab === WIFI_MQTT_TAB
                 ? <WifiMqttScreen link={link} catalog={devices.services.catalog} connected={state === 'connected'} main={main}
