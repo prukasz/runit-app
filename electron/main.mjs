@@ -28,6 +28,7 @@ const createWindow = () => {
     width: 1400,
     height: 900,
     backgroundColor: '#1f1f1f',
+    icon: at('./icon.png'),
     autoHideMenuBar: true,
     webPreferences: { preload: at('./preload.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false, zoomFactor: 1.3 },
   })
